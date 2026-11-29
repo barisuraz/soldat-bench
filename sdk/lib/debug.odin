@@ -11,7 +11,7 @@ package flagrun_sdk
 //   say(slot, format, args..)           a line of text for this tick, with the source line of
 //                                       the call (#caller_location)
 //
-// In a bot module (modules/build-bot.sh) the record is a buffer in the module's memory that
+// In a bot module (runner/build-bot.sh) the record is a buffer in the module's memory that
 // the host reads after every tick; it is cleared before each tick's bots_commands. The calls
 // cost the bot's own instructions, like anything else it runs. Anywhere else (the native
 // harness, the linked arena) no buffer is open and every call returns at once, so a bot that

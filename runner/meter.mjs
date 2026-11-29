@@ -1,8 +1,8 @@
 // The instruction meter for a bot module, as a direct binary rewrite (no dependencies), and
 // the module's checks (notes/modules.md).
 //
-//   node modules/meter.mjs in.wasm out.wasm [--check] [--no-meter] [--bulk-shift n | --no-bulk]
-//   node modules/meter.mjs --check-only in.wasm
+//   node runner/meter.mjs in.wasm out.wasm [--check] [--no-meter] [--bulk-shift n | --no-bulk]
+//   node runner/meter.mjs --check-only in.wasm
 //
 // The count is scratch/limit/meter.py's (gas metering over binaryen's IR): every straight-line
 // segment of code is charged its number of instructions where it starts, at the start of each

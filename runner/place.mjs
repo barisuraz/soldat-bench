@@ -3,7 +3,7 @@
 // pool; never the held-back maps), the maps' order and the seeds drawn from the module's hash so
 // that nobody can tune to them (with --draw, from a value fixed after the submission), in rounds with a sequential stop. Writes a JSON result.
 //
-//   node modules/place.mjs <submission.wasm> [--out result.json] [--jobs n] [--max-pairs 30]
+//   node runner/place.mjs <submission.wasm> [--out result.json] [--jobs n] [--max-pairs 30]
 //                          [--round 4] [--alpha 0.001] [--minutes 10]
 //
 // The rule: against each anchor, rounds of `round` pairs (a pair: one map and seed, the bot as
@@ -24,7 +24,7 @@ import { ANCHORS, DEV_MAPS, VALID_MAPS, REST_MAPS, Pool, climb, summarize, table
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const bot = args.find((a) => a.endsWith('.wasm'));
-if (!bot) { console.error('node modules/place.mjs <submission.wasm> [--out result.json] [--jobs n] [--max-pairs 30] [--round 4] [--alpha 0.001]'); process.exit(2); }
+if (!bot) { console.error('node runner/place.mjs <submission.wasm> [--out result.json] [--jobs n] [--max-pairs 30] [--round 4] [--alpha 0.001]'); process.exit(2); }
 const bytes = readFileSync(bot);
 const hash = sha256(bytes);
 // --draw <text>: the maps' order and the seeds come from this (Soldat Bench: the merge commit, which

@@ -4,7 +4,7 @@
 //
 //   node tools/smoke.mjs <bot.wasm> <bots/login/name> [--out report.md] [--jobs n]
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
-import { Pool, ANCHORS } from '../modules/ladder.mjs';
+import { Pool, ANCHORS } from '../runner/ladder.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };

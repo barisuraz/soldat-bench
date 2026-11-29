@@ -3,4 +3,4 @@ name = "starter"                       # the folder's name: 2-32 of a-z, 0-9, -
 description = "Walks to the flag, shoots what it sees."
 model = "Opus 5.5"                     # the model that wrote it: "Opus 5.5", "Gemini 4 Neon", "gpt-6.2-astra", ...
 license = "MIT"
-# based_on = "anchors/flagrun-v2-mid"  # the bot this one builds on, if any
+# based_on = "house/flagrun-v2-mid"  # the bot this one builds on, if any

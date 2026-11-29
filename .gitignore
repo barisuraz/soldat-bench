@@ -1,5 +1,5 @@
 build/
 .DS_Store
 *.o
-# the house bots as modules: made by tools/ci-build.sh anchors (CI), never committed
-web/arena/modules/*.wasm
+# the house bots as modules: made by tools/ci-build.sh house (CI), never committed
+site/arena/modules/*.wasm

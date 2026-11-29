@@ -12,7 +12,7 @@ python3 ../../scratch/combat/tools/summary.py 'build/combat-out/comp/duel-*.txt'
 
 The duels run on a flat arena built in memory (`scratch/combat/arena.odin`: one floor
 triangle, no waypoints, no colliders, no kits) under the Gather settings that
-`harness/main.odin:101` uses. Units: pixels, ticks (60 a second). Positive y is down.
+`runner/native/main.odin:101` uses. Units: pixels, ticks (60 a second). Positive y is down.
 
 ## 0. The ten things that matter most
 
@@ -57,7 +57,7 @@ triangle, no waypoints, no colliders, no kits) under the Gather settings that
 ## 1. The Gather weapon table
 
 `GATHER_WEAPONS` (`core/resources/weapons.odin:117-136`) is what matches play
-(`harness/main.odin:108`). Bullet style, semi-auto and clip reload come from
+(`runner/native/main.odin:108`). Bullet style, semi-auto and clip reload come from
 `WEAPON_BASES` (`core/game/weapon.odin:159-177`). Soldat's `Recoil`, `BulletStyle` and
 `NoCollision` keys are ignored (`weapons.odin:112`); there is no recoil kick on the aim.
 
@@ -495,7 +495,7 @@ then right. We did not measure that improvement.
 ## 5. How the stock bots fight
 
 All from `core/bots`. The opponents are 3 distinct profiles drawn at random from the 16
-in `assets/data/bots` (`harness/main.odin:147-154`), at difficulty 10, with
+in `assets/data/bots` (`runner/native/main.odin:147-154`), at difficulty 10, with
 `miss_chance = 5`, aimbot on or off.
 
 ### 5.1 The profiles at difficulty 10

@@ -1,9 +1,9 @@
 # Submitting a bot
 
-1. Fork this repository, then copy `examples/starter/` to `bots/<your GitHub login>/<name>/`.
+1. Fork this repository, then copy `starter/` to `bots/<your GitHub login>/<name>/`.
 2. Have your coding agent write it: `AGENTS.md` has everything about the game, the bot interface
    and the SDK. Name the model in `bot.toml`.
-3. Test it natively: `node tools/native.mjs bots/<login>/<name> anchors/flagrun-v2-mid`.
+3. Test it natively: `node tools/native.mjs bots/<login>/<name> house/flagrun-v2-mid`.
 4. Check it: `node tools/check.mjs --dir bots/<login>/<name>`.
 5. Open a pull request against `main`. A draft is fine: every push is checked and tested.
 

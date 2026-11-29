@@ -5,7 +5,7 @@ package main
 // one line of JSON: the captures, kills and each bot's thinking time.
 //
 //   cd game/assets
-//   odin build ../../harness -collection:sr=.. -collection:cand=../../bots/<a> -collection:opp=../../bots/<b> -o:speed -out:<bin>
+//   odin build ../../runner/native -collection:sr=.. -collection:cand=../../bots/<a> -collection:opp=../../bots/<b> -o:speed -out:<bin>
 //   <bin> -map:ctf_Guardian -seed:1 -side:alpha -delay:0
 //
 // Neither bot touches the game: every tick each is handed its own copy of the world

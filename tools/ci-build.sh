@@ -5,7 +5,7 @@
 #   tools/ci-build.sh setup                 wasi-sdk 34, binaryen 133 into ~/.cache/soldat-bench,
 #                                           and Odin's WASI root from the `odin` on the PATH (dev-2026-09)
 #   tools/ci-build.sh bot <folder> <out>    bots/<login>/<name> -> a metered module
-#   tools/ci-build.sh anchors               anchors/ -> web/arena/modules/<name>.wasm
+#   tools/ci-build.sh house                 house/ -> site/arena/modules/<name>.wasm
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TC="${SOLDAT_BENCH_TOOLCHAIN:-$HOME/.cache/soldat-bench}"
@@ -23,17 +23,17 @@ setup() {
   [ -x "$BINARYEN/bin/wasm-opt" ] || curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-$BY.tar.gz" | tar -xz -C "$TC"
   if [ ! -x "$FLAGRUN_ODIN_ROOT/odin" ]; then
     local o; o="$(dirname "$(readlink -f "$(command -v odin)" 2>/dev/null || command -v odin)")"
-    bash "$ROOT/toolchain/setup-odin.sh" "$o" "$FLAGRUN_ODIN_ROOT"
+    bash "$ROOT/runner/setup-odin.sh" "$o" "$FLAGRUN_ODIN_ROOT"
   fi
   "$FLAGRUN_ODIN_ROOT/odin" version
 }
 case "${1:-}" in
   setup) setup ;;
-  bot) [ -x "$FLAGRUN_ODIN_ROOT/odin" ] || setup >&2; "$ROOT/modules/build-bot.sh" "$2/bot" "$3" ;;
-  anchors)
+  bot) [ -x "$FLAGRUN_ODIN_ROOT/odin" ] || setup >&2; "$ROOT/runner/build-bot.sh" "$2/bot" "$3" ;;
+  house)
     [ -x "$FLAGRUN_ODIN_ROOT/odin" ] || setup >&2
     for a in fr-nav flagrun-v2 flagrun-v2-mid flagrun-v2-max; do
-      HOOK=flagrun "$ROOT/modules/build-bot.sh" "$ROOT/anchors/$a/bot" "$ROOT/web/arena/modules/$a.wasm" &
+      HOOK=flagrun "$ROOT/runner/build-bot.sh" "$ROOT/house/$a/bot" "$ROOT/site/arena/modules/$a.wasm" &
     done; wait ;;
   *) sed -n '2,10p' "$0"; exit 2 ;;
 esac

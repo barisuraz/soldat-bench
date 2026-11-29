@@ -2,7 +2,7 @@
 //
 //   node tools/native.mjs <bot> <opponent> [--maps ctf_Guardian,ctf_Mint] [--seeds 2] [--jobs n]
 //
-// A bot is a folder holding its package in bot/: bots/<login>/<name>, anchors/<name>
+// A bot is a folder holding its package in bot/: bots/<login>/<name>, house/<name>
 // (starter, stock, stock-aimbot, fr-nav, flagrun-v2, flagrun-v2-mid, flagrun-v2-max).
 // Each map and seed is played twice, the bot as alpha and as bravo. Prints a line a match and
 // the total. Odin: `odin` on the PATH, or ODIN=/path/to/odin.
@@ -39,7 +39,7 @@ if (!existsSync(out)) {
   if (!ver.includes('dev-2026-09')) console.error(`warning: ${ver}; this repository builds with Odin dev-2026-09 (https://github.com/odin-lang/Odin/releases/tag/dev-2026-09). Set ODIN=/path/to/that/odin if the build fails.`);
   console.error(`building ${bot} against ${opp} ...`);
   try {
-    execFileSync(ODIN, ['build', join(ROOT, 'harness'), `-collection:sr=${join(ROOT, 'game')}`, `-collection:sdk=${join(ROOT, 'sdk')}`,
+    execFileSync(ODIN, ['build', join(ROOT, 'runner', 'native'), `-collection:sr=${join(ROOT, 'game')}`, `-collection:sdk=${join(ROOT, 'sdk')}`,
       `-collection:cand=${a}`, `-collection:opp=${b}`, '-o:speed', `-out:${out}`], { cwd: join(ROOT, 'game', 'assets'), stdio: 'inherit' });
   } catch { process.exit(1); }
 }

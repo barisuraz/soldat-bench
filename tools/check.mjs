@@ -19,7 +19,7 @@ export const TOML_FIELDS = {
   description: { required: true, max: 200, what: 'one line about the bot, at most 200 characters' },
   model: { required: true, max: 60, what: 'the model that wrote it ("Opus 5.5", "Gemini 4 Neon", "gpt-6.2-astra")' },
   license: { required: true, oneOf: ['MIT'], what: 'MIT (every bot in this repository is MIT)' },
-  based_on: { required: false, max: 120, what: 'the bot this one builds on, if any (credit; "anchors/flagrun-v2-mid", "bots/someone/thing")' },
+  based_on: { required: false, max: 120, what: 'the bot this one builds on, if any (credit; "house/flagrun-v2-mid", "bots/someone/thing")' },
 };
 
 // bot.toml: flat `key = "value"` lines and comments; nothing nested

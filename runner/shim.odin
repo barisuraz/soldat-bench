@@ -1,10 +1,10 @@
 package main
 
 // A bot module's shim (notes/modules.md): the seven procedures of sdk/README.md behind the
-// module ABI. modules/build-bot.sh compiles it with the bot as the package "botsrc:bot",
-// modules/abi.odin and one hook file (modules/hooks/), for WASI as a reactor, and meters it.
+// module ABI. runner/build-bot.sh compiles it with the bot as the package "botsrc:bot",
+// runner/abi.odin and one hook file (runner/hooks/), for WASI as a reactor, and meters it.
 //
-// The host (web/arena/host.js) calls, in this order:
+// The host (site/arena/host.js) calls, in this order:
 //   _initialize(); _start()             the runtime; main keeps its context
 //   abi_version(), abi_hash()           checked against the runner's
 //   init(seed_lo, seed_hi)              bots_init, with a new Bots
@@ -26,7 +26,7 @@ package main
 //                                       at the start of each commands()
 //   view_layout() -> ptr                i32s: View's offsets of world, round, output, and the sizes
 //
-// Every call but the first two runs under the meter (modules/meter.mjs): the host sets the
+// Every call but the first two runs under the meter (runner/meter.mjs): the host sets the
 // global `fuel` before it, and a call that spends it all traps.
 
 import "base:runtime"
@@ -200,7 +200,7 @@ hear :: proc "c" () {
 	bot.bots_hear(st.b, st.g)
 }
 
-// the anchors' debug hook (modules/hooks/): read only, run by a trusted host unmetered
+// the anchors' debug hook (runner/hooks/): read only, run by a trusted host unmetered
 @(export)
 debug_hook :: proc "c" () {
 	context = st.ctx

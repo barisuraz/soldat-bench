@@ -1,23 +1,23 @@
 // The featured matches of Soldat Agent Arena's page ("Up next", and what plays first): picked
 // from the leaderboard, played once here, and kept as demos for the page to play back, so a
 // visitor's browser only draws them. (A match a visitor picks is still played live, in their
-// browser, by the site's embed: web/arena/embed.html.)
+// browser, by the site's embed: site/arena/embed.html.)
 //
 //   node tools/featured.mjs <published dir> [--draw <text>] [--minutes <n>, tests only]
 //
 // Reads <dir>/leaderboard.json and the community modules in <dir>/modules/; the house bots are
-// web/arena/modules/ (tools/ci-build.sh anchors). Writes <dir>/featured/<n>.srdm.gz (the demo),
+// site/arena/modules/ (tools/ci-build.sh house). Writes <dir>/featured/<n>.srdm.gz (the demo),
 // <dir>/featured/<n>.json (its sidecar: players and events, the player's marks), what the bots
 // were thinking (<n>.meter.gz, each side's compute; <n>.plans.gz, each soldier's plan: see
-// web/arena/thinking.js) and <dir>/featured.json. Seeds come from sha256(<draw text>, the pair); the map from the seed, out of
+// site/arena/thinking.js) and <dir>/featured.json. Seeds come from sha256(<draw text>, the pair); the map from the seed, out of
 // the page's map pool, a different one for each match (featured.json has it; the page passes it to
 // the embed), so a record and a live match of the same pair, seed and map are the same match.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { nodeMatch } from '../modules/play.mjs';
-import { ThinkRecord } from '../web/arena/thinking.js';
+import { nodeMatch } from '../runner/play.mjs';
+import { ThinkRecord } from '../site/arena/thinking.js';
 
 const args = process.argv.slice(2);
 const dir = args[0] && !args[0].startsWith('--') ? args[0] : null;
@@ -37,7 +37,7 @@ const board = JSON.parse(readFileSync(join(dir, 'leaderboard.json'), 'utf8'));
 const B = (board.bots || []).filter((b) => existsSync(join(dir, b.module)))
   .map((b) => ({ ...b, kind: 'bot', id: `community/${b.login}/${b.name}` }));
 
-// the same picks as the page's own fallback (pages/index.html, buildQueue)
+// the same picks as the page's own fallback (site/index.html, buildQueue)
 const targetOf = (bot) => HOUSE.filter((a) => str(a) > str(bot)).sort((x, y) => str(x) - str(y))[0] || HOUSE[0];
 const picks = [], seen = new Set();
 const add = (tag, a, b, why) => {
@@ -71,9 +71,9 @@ add('House match', HOUSE[2], HOUSE[3], `${HOUSE[2].name} against ${HOUSE[3].name
 const chosen = picks.slice(0, COUNT);
 
 // the seed, and the map as the embed draws it from the seed
-const maps = Object.keys(JSON.parse(readFileSync('web/arena/data/files.json', 'utf8')).maps).sort();
+const maps = Object.keys(JSON.parse(readFileSync('site/arena/data/files.json', 'utf8')).maps).sort();
 const seedOf = (m) => 1 + (createHash('sha256').update(`${draw}:${m.a.id}:${m.b.id}`).digest().readUInt32BE(0) % 9999);
-// the page's map pool (pages/index.html, MAP_POOL): the best maps to watch, weighted
+// the page's map pool (site/index.html, MAP_POOL): the best maps to watch, weighted
 const MAP_POOL = [['ctf_Guardian', 3], ['ctf_Rotten', 2], ['ctf_Ash', 1], ['ctf_Flash', 1], ['ctf_Hormone', 1], ['ctf_Division', 1], ['ctf_Arabic', 1], ['ctf_redshep', 1]];
 const POOL_LIST = MAP_POOL.flatMap(([m, w]) => Array(w).fill(m)).filter((m) => maps.includes(m));
 const mapOf = (seed) => POOL_LIST[(Math.imul(seed, 2654435761) >>> 0) % POOL_LIST.length];

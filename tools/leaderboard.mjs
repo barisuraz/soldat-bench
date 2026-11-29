@@ -2,7 +2,7 @@
 //
 //   node tools/leaderboard.mjs <published dir> [--repo owner/soldat-bench]
 //
-// Reads <published>/results/<login>/<name>.json (modules/place.mjs results, with `meta` added by
+// Reads <published>/results/<login>/<name>.json (runner/place.mjs results, with `meta` added by
 // CI: commit, bot.toml's fields) and writes <published>/leaderboard.json, ordered by rating: the
 // top scale first (stronger), then the bottom one.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';

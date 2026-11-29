@@ -1,12 +1,12 @@
 package main
 
 // The bot module ABI's layout check (notes/modules.md), one source compiled into both sides:
-// the runner (arena/, built by arena/build.sh) and every bot module (modules/shim.odin, built
-// by modules/build-bot.sh). Each side exports abi_hash(); the host refuses a bot whose hash is
+// the runner (arena/, built by arena/build.sh) and every bot module (runner/shim.odin, built
+// by runner/build-bot.sh). Each side exports abi_hash(); the host refuses a bot whose hash is
 // not the runner's. The hash covers the sizes and the field offsets of everything copied
 // between the two memories (World, Round, Tick_Output, Game_Settings, Command, Loadout, and
 // the soldier, bullet and thing records inside World), the pointer size, and the game commit
-// (-define:GAME_COMMIT=<hash>, from GAME_COMMIT).
+// (-define:GAME_COMMIT=<hash>, from game/COMMIT).
 
 import "sr:core/game"
 import res "sr:core/resources"

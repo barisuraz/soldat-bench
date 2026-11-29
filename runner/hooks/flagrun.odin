@@ -7,7 +7,7 @@ package main
 // expects) from its pilot. So the anchors show their plans in the workshop's inspector while
 // they play, and count, exactly as they always did.
 //
-//   HOOK=flagrun modules/build-bot.sh bots/flagrun-v2/bot web/arena/modules/flagrun-v2.wasm
+//   HOOK=flagrun runner/build-bot.sh bots/flagrun-v2/bot site/arena/modules/flagrun-v2.wasm
 
 import "core:fmt"
 

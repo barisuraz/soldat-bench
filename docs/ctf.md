@@ -306,7 +306,7 @@ Other things worth reading:
 - `world.wave` counts down by 1 every tick. When it falls below 1 it is reset to
   `wave_time`. That is `players × 60`, but if that exceeds `respawn_min_wave` it is
   `respawn_max_wave`, minus `respawn_min_wave`, and at least 1 (`referee.odin:82-88`).
-- With 6 players and the harness's min 120 / max 240 (`harness/main.odin:105-106`): 360 >
+- With 6 players and the harness's min 120 / max 240 (`runner/native/main.odin:105-106`): 360 >
   120, so the wave period is 240 − 120 = **120 ticks**. The dead come back in batches
   every 2 s.
 - A death's wait is `Kill.respawn = wave + respawn_min_wave`, so **121 to 240 ticks**
@@ -355,12 +355,12 @@ Other things worth reading:
 ## 5. The round
 
 - **Clock**: `time_left = minutes × 3600` (36,000 ticks for the harness's 10 minutes,
-  `harness/main.odin:103`), minus 1 per tick.
+  `runner/native/main.odin:103`), minus 1 per tick.
 - **Capture limit**: 10 (`:104`). After each tick, captures are counted from that tick's
   `Flag_Capture` rulings. At 10 for either team, or at 0 time left, the round ends
   (`round.odin:55-67`). The harness stops at the first tick the phase is not `Playing`
-  (`harness/main.odin:195`). There is no sudden death and no overtime.
-- **Win**: more captures by `g.round.captures` (`harness/main.odin:241-245`). Kills,
+  (`runner/native/main.odin:195`). There is no sudden death and no overtime.
+- **Win**: more captures by `g.round.captures` (`runner/native/main.odin:241-245`). Kills,
   grabs and returns do not count. Equal captures are a draw, including 0-0.
 - **Scoring** (`eval.mjs:108-117`): score = (wins + 0.5 × draws) / matches, and cap_diff =
   mean(caps − opp_caps). A 1-0 is as good as a 10-0 for the win rate, but not for

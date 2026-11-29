@@ -28,7 +28,7 @@
 //     &glerror=1               keep WebGL's getError (by default it answers "no error" at once)
 //     &map=<name>&mapUrl=<url>  a map the game's pack lacks, put in its files (the game page's own)
 //     &live=1                  no &demo: the demo comes from the page around the player as it is
-//                              made (web/arena/), by postMessage: {type: 'flagrun-demo', bytes, done},
+//                              made (site/arena/), by postMessage: {type: 'flagrun-demo', bytes, done},
 //                              'flagrun-side' {players}, 'flagrun-events' {events} (the sidecar's),
 //                              'flagrun-ahead' {tick} (made so far), 'flagrun-end' {ticks} (its true
 //                              length; the header says the time limit's). The player tells the page

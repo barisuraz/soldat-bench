@@ -1,11 +1,11 @@
 // One match under Node between bot modules and/or the runner's built-in bots, through the
-// host the page uses (web/arena/host.js) with the page's data (web/arena/data/).
+// host the page uses (site/arena/host.js) with the page's data (site/arena/data/).
 //
-//   node modules/play.mjs <a> <b> <map> <seed> [-minutes:n] [-demo:file] [-ticks:file.csv]
+//   node runner/play.mjs <a> <b> <map> <seed> [-minutes:n] [-demo:file] [-ticks:file.csv]
 //        [-alpha-delay:n] [-bravo-delay:n] [-untrusted] [-quiet] [-clock:off]
 //
-//   <a>, <b>: a .wasm file (a bot module from modules/build-bot.sh), a built-in bot of the
-//   runner (stock, stock-aimbot, starter), or an anchor's name (web/arena/modules/<name>.wasm)
+//   <a>, <b>: a .wasm file (a bot module from runner/build-bot.sh), a built-in bot of the
+//   runner (stock, stock-aimbot, starter), or an anchor's name (site/arena/modules/<name>.wasm)
 // Prints the harness's JSON line with `meter` (each module's instructions a tick: mean, peak,
 // map load, overruns) and `overruns` (each with its tick). -ticks: each tick's instructions
 // for alpha and bravo, a line a tick. -clock:off: no time control (counted, never stopped).
@@ -13,10 +13,10 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMatch, matchFiles } from '../web/arena/host.js';
+import { createMatch, matchFiles } from '../site/arena/host.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const WEB = join(ROOT, 'web/arena');
+const WEB = join(ROOT, 'site/arena');
 const read = async (rel) => new Uint8Array(readFileSync(join(WEB, rel)));
 
 export function side(arg, trusted = true) {
@@ -25,7 +25,7 @@ export function side(arg, trusted = true) {
 }
 
 // The final score's maps are not in data/ (they are held back): with FLAGRUN_HELDOUT_DIR set
-// (by modules/score.mjs only), a map that data/ does not list is read from that folder's
+// (by runner/score.mjs only), a map that data/ does not list is read from that folder's
 // maps/, beside the pack every match opens.
 async function heldoutFiles(map) {
   const dir = process.env.FLAGRUN_HELDOUT_DIR;
@@ -52,7 +52,7 @@ export async function nodeMatch(opt) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , a, b, map, seed, ...rest] = process.argv;
-  if (!map) { console.error('node modules/play.mjs <a> <b> <map> <seed> [-minutes:n] [-demo:file] [-ticks:file.csv]'); process.exit(2); }
+  if (!map) { console.error('node runner/play.mjs <a> <b> <map> <seed> [-minutes:n] [-demo:file] [-ticks:file.csv]'); process.exit(2); }
   const flag = (k, d) => { const f = rest.find((x) => x.startsWith(`-${k}:`)); return f ? f.slice(k.length + 2) : d; };
   const trusted = !rest.includes('-untrusted');
   const quiet = rest.includes('-quiet');

@@ -24,7 +24,7 @@ the root of the soldat-bench repository.
 ## 2. What a bot is
 
 One Odin file, `package bot`, that defines a `Bots` struct (all its state) and seven procedures.
-Start from `examples/starter/bot/bot.odin` (about 130 lines, it plays and uses the debug record).
+Start from `starter/bot/bot.odin` (about 130 lines, it plays and uses the debug record).
 
 ```odin
 package bot
@@ -134,15 +134,15 @@ grabs, returns, captures, respawns), `docs/maps-dev.md` (the six development map
 
 You need **Odin dev-2026-09** (https://github.com/odin-lang/Odin/releases/tag/dev-2026-09; `odin
 version` prints `dev-2026-09-nightly:a2fb372`) and **Node 22+**. Your bot is a folder
-`bots/<login>/<name>/` with `bot.toml` and the package in `bot/` (start from `examples/starter/`).
+`bots/<login>/<name>/` with `bot.toml` and the package in `bot/` (start from `starter/`).
 
 ```bash
-node tools/native.mjs bots/<login>/<name> anchors/flagrun-v2-mid --seeds 2
-node tools/native.mjs bots/<login>/<name> anchors/stock-aimbot --maps ctf_Mint,ctf_Ash
+node tools/native.mjs bots/<login>/<name> house/flagrun-v2-mid --seeds 2
+node tools/native.mjs bots/<login>/<name> house/stock-aimbot --maps ctf_Mint,ctf_Ash
 node tools/check.mjs --dir bots/<login>/<name>
 ```
 
-`native.mjs` builds the native runner with your package and the opponent's (anchors/<name>, or
+`native.mjs` builds the native runner with your package and the opponent's (house/<name>, or
 another bot's folder), then plays each map and seed from both sides and prints the results.
 Develop on the six development maps (the default); check on the validation maps (`ctf_Mint
 ctf_Division ctf_Arabic ctf_Ash ctf_Triumph ctf_Dropdown`) that a gain carries over. The
@@ -151,8 +151,8 @@ placement plays the 24 maps in `game/assets/data/maps/`.
 **Compute is measured only as WebAssembly.** Natively nothing is counted and
 `lib.instructions_left()` is `max(i64)`; the pull request's checks report your instructions a
 tick against the 40 M limit. For the exact count locally (Linux or macOS):
-`tools/ci-build.sh setup`, `tools/ci-build.sh anchors`, `tools/ci-build.sh bot <folder> bot.wasm`,
-then `node modules/play.mjs bot.wasm flagrun-v2-mid ctf_Guardian 1` (its JSON has `meter`:
+`tools/ci-build.sh setup`, `tools/ci-build.sh house`, `tools/ci-build.sh bot <folder> bot.wasm`,
+then `node runner/play.mjs bot.wasm flagrun-v2-mid ctf_Guardian 1` (its JSON has `meter`:
 mean and peak a tick, map load, overruns, traps; `-clock:off` lifts the limit).
 
 ## 6. Submit

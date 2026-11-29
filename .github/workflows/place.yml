@@ -44,7 +44,7 @@ jobs:
         with:
           release: dev-2026-09
       - name: toolchain and anchors
-        run: tools/ci-build.sh setup && tools/ci-build.sh anchors
+        run: tools/ci-build.sh setup && tools/ci-build.sh house
       - name: place
         env:
           BEFORE: ${{ github.event.before }}
@@ -61,7 +61,7 @@ jobs:
             node tools/check.mjs --dir "$f"
             mkdir -p "pub/modules/$login" "pub/results/$login"
             tools/ci-build.sh bot "$f" "pub/modules/$login/$name.wasm"
-            node modules/place.mjs "pub/modules/$login/$name.wasm" --draw "$GITHUB_SHA:$f" --jobs 4 --out "pub/results/$login/$name.json"
+            node runner/place.mjs "pub/modules/$login/$name.wasm" --draw "$GITHUB_SHA:$f" --jobs 4 --out "pub/results/$login/$name.json"
             node --input-type=module -e '
               import { readFileSync, writeFileSync } from "node:fs";
               import { parseToml } from "./tools/check.mjs";
@@ -74,8 +74,8 @@ jobs:
       - name: leaderboard, page, commit
         run: |
           node tools/leaderboard.mjs pub --repo "$GITHUB_REPOSITORY"
-          mkdir -p pub/anchors && cp web/arena/modules/*.wasm pub/anchors/
-          cp pages/* pub/
+          mkdir -p pub/house && cp site/arena/modules/*.wasm pub/house/
+          cp site/*.html site/*.ttf site/*.png pub/
           touch pub/.nojekyll
           cd pub
           git config user.name "soldat-bench placement"

@@ -298,7 +298,7 @@ export function createWasi({ files = {}, args = ['arena'], onOpen = null, onOut 
 export async function openArena(module, files, { onOpen = null, onOut = null } = {}) {
   const wasi = createWasi({ files, onOpen, onOut });
   // the runner's calls for bot modules (arena/modules.odin): none here, the arena's bots are
-  // all linked in (web/arena/host.js serves them for modules)
+  // all linked in (site/arena/host.js serves them for modules)
   const none = () => 0;
   const flagrun = { fr_init: none, fr_attach: none, fr_new_round: none, fr_loadout: none, fr_commands: none, fr_hear: none, fuel_left: () => (1n << 62n) };
   const inst = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.imports, flagrun });

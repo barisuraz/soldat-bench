@@ -1,5 +1,5 @@
-// The ladder's arithmetic and its match pool, shared by modules/gauntlet.mjs (the kit's local
-// gauntlet) and modules/place.mjs (the community placement): the anchors and their leagues,
+// The ladder's arithmetic and its match pool, shared by runner/gauntlet.mjs (the kit's local
+// gauntlet) and runner/place.mjs (the community placement): the anchors and their leagues,
 // matches played in parallel worker threads, the sequential stop, the league and the rating.
 import { Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
@@ -97,7 +97,7 @@ export function league(beaten) {
 }
 
 // A pool of worker threads playing matches: run({a, b, map, seed}) -> the result line, or
-// {error}. `a`, `b` as modules/play.mjs takes them (a .wasm path, a built-in, an anchor).
+// {error}. `a`, `b` as runner/play.mjs takes them (a .wasm path, a built-in, an anchor).
 export class Pool {
   constructor(jobs = Math.max(1, availableParallelism() - 1)) {
     this.jobs = jobs;

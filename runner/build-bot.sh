@@ -1,24 +1,24 @@
 #!/bin/bash
 # Builds one bot as its own sandboxed, metered WebAssembly module (notes/modules.md).
 #
-#   modules/build-bot.sh <bot.odin | package dir> <out.wasm>
+#   runner/build-bot.sh <bot.odin | package dir> <out.wasm>
 #
 #   <bot.odin>     one file (its package is the bot; `package bot` by convention)
 #   <package dir>  a bot package, e.g. bots/flagrun-v2/bot
 #
-# Steps: the shim (modules/shim.odin + abi.odin + a hook) around the bot's seven procedures,
+# Steps: the shim (runner/shim.odin + abi.odin + a hook) around the bot's seven procedures,
 # Odin for wasi_wasm32 (-build-mode:obj, -o:speed), wasm-ld with wasi-libc as a reactor,
-# wasm-opt -O3, the meter (modules/meter.mjs), the checks (imports, exports, memory, size).
+# wasm-opt -O3, the meter (runner/meter.mjs), the checks (imports, exports, memory, size).
 # Errors go to stderr as `file:line:col: message`; the exit code is non-zero on failure.
 #
 # The toolchain, from the environment (defaults: this Mac's):
 #   FLAGRUN_ODIN_ROOT  the web port's Odin root with the WASI overlay (its `odin` binary inside)
 #   WASI_SDK           wasi-sdk (bin/wasm-ld, share/wasi-sysroot, lib/clang/*/lib/...)
 #   BINARYEN           binaryen (bin/wasm-opt)
-#   NODE               node (for modules/meter.mjs)
+#   NODE               node (for runner/meter.mjs)
 #   FLAGRUN_ROOT       this repository (game/, sdk/, modules/); default: the script's parent
 # Options, also from the environment:
-#   HOOK=<name>        a debug hook from modules/hooks/<name>.odin (the anchors': flagrun-v2)
+#   HOOK=<name>        a debug hook from runner/hooks/<name>.odin (the anchors': flagrun-v2)
 #   KEEP=1             keep the work directory (printed)
 #   METER=0            no meter (for measuring its cost; such a module is refused by the host)
 #   OPT=0              no wasm-opt
@@ -26,7 +26,7 @@
 set -uo pipefail
 
 die() { echo "$*" >&2; exit 1; }
-[ $# -eq 2 ] || die "usage: modules/build-bot.sh <bot.odin | package dir> <out.wasm>"
+[ $# -eq 2 ] || die "usage: runner/build-bot.sh <bot.odin | package dir> <out.wasm>"
 IN="$1"
 OUTW="$2"
 case "$OUTW" in /*) ;; *) OUTW="$PWD/$OUTW" ;; esac
@@ -43,11 +43,11 @@ HOOK="${HOOK:-none}"
 
 [ -x "$OR/odin" ] || die "build-bot.sh:1:1: no Odin at $OR/odin (set FLAGRUN_ODIN_ROOT)"
 [ -x "$W/bin/wasm-ld" ] || die "build-bot.sh:1:1: no wasm-ld at $W/bin (set WASI_SDK)"
-[ -f "$HERE/hooks/$HOOK.odin" ] || die "build-bot.sh:1:1: no hook modules/hooks/$HOOK.odin"
+[ -f "$HERE/hooks/$HOOK.odin" ] || die "build-bot.sh:1:1: no hook runner/hooks/$HOOK.odin"
 RT="$(ls "$W"/lib/clang/*/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a 2>/dev/null | head -1 || true)"
 [ -n "$RT" ] || RT="$(ls "$W"/lib/clang/*/lib/wasip1/libclang_rt.builtins-wasm32.a 2>/dev/null | head -1 || true)"
 [ -n "$RT" ] || die "build-bot.sh:1:1: no libclang_rt.builtins for wasm32 under $W/lib/clang"
-COMMIT="$(cat "$ROOT/GAME_COMMIT" 2>/dev/null | tr -d '[:space:]')"
+COMMIT="$(cat "$ROOT/game/COMMIT" 2>/dev/null | tr -d '[:space:]')"
 [ -n "$COMMIT" ] || COMMIT=unknown
 
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time*1000' 2>/dev/null || echo 0; }
@@ -113,7 +113,7 @@ EX=(); for e in "${EXPORTS[@]}"; do EX+=("--export=$e"); done
 
 FEAT=(--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-multivalue --enable-reference-types)
 # -O3, written in tree form (--no-stack-ir): the meter counts binaryen's instructions, and a
-# StackIR binary would not read back as the same tree (see modules/meter.mjs); OPT=0 only
+# StackIR binary would not read back as the same tree (see runner/meter.mjs); OPT=0 only
 # rewrites it in that form
 PASSES=(-O3); [ "${OPT:-1}" = 0 ] && PASSES=()
 say "wasm-opt ${PASSES[*]+"${PASSES[*]}"}"

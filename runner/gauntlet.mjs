@@ -3,13 +3,13 @@
 // (Bronze: starter, Silver: stock-aimbot, Gold: fr-nav, Platinum: flagrun-v2, Diamond:
 // flagrun-v2-mid, Master: flagrun-v2-max) and a rating on each of the anchors' two scales.
 //
-//   node modules/gauntlet.mjs bot.wasm --quick     3 maps x both sides an anchor: 36 matches,
+//   node runner/gauntlet.mjs bot.wasm --quick     3 maps x both sides an anchor: 36 matches,
 //                                                  "beaten" = more wins than losses (provisional)
-//   node modules/gauntlet.mjs bot.wasm             up to 12 maps x both sides an anchor, stopped
+//   node runner/gauntlet.mjs bot.wasm             up to 12 maps x both sides an anchor, stopped
 //                                                  once settled (sign test, p < 0.01): as placement
 //   options: --jobs n (matches at once; default cores - 1), --minutes n (default 10),
 //            --json out.json (everything, match by match)
-// The community placement (modules/place.mjs) is the same with more maps and seeds drawn
+// The community placement (runner/place.mjs) is the same with more maps and seeds drawn
 // from your module's hash: this is a preview of it, not the official result.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ANCHORS, DEV_MAPS, VALID_MAPS, Pool, climb, summarize, table, sha256 } from './ladder.mjs';
@@ -17,7 +17,7 @@ import { ANCHORS, DEV_MAPS, VALID_MAPS, Pool, climb, summarize, table, sha256 } 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const bot = args.find((a) => a.endsWith('.wasm'));
-if (!bot) { console.error('node modules/gauntlet.mjs <bot.wasm> [--quick] [--jobs n] [--minutes n] [--json out.json]'); process.exit(2); }
+if (!bot) { console.error('node runner/gauntlet.mjs <bot.wasm> [--quick] [--jobs n] [--minutes n] [--json out.json]'); process.exit(2); }
 const quick = args.includes('--quick');
 const minutes = +opt('--minutes', 10);
 const jobs = +opt('--jobs', 0) || undefined;

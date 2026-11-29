@@ -7,7 +7,7 @@ package bot
 // it (lib.plan, from the game's own forward model: lib.sim_*), and a line of why (lib.say).
 // It loses to anything that navigates: change it. sdk/README.md is the guide.
 //
-//   modules/build-bot.sh modules/examples/starter.odin starter.wasm
+//   runner/build-bot.sh modules/examples/starter.odin starter.wasm
 
 import "sr:core/game"
 import res "sr:core/resources"

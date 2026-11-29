@@ -103,12 +103,12 @@ Class rule; a robustness measure). The runner's `-trace:<file>` writes a match f
 
 ## The house bots
 
-Every bot is rated against these (`anchors/`, source included):
+Every bot is rated against these (`house/`, source included):
 
 | Bot | What it is |
 |---|---|
 | `stock-aimbot` | The game's own bots at difficulty 10 with perfect aim. |
-| `starter` | The template a bot starts from (`examples/starter/`). |
+| `starter` | The template a bot starts from (`starter/`). |
 | `fr-nav` | Navigation only: runs the map, barely fights. |
 | `flagrun-v2`, `flagrun-v2-mid`, `flagrun-v2-max` | One bot (real navigation, combat, delay compensation, roles by travel time) at three thinking budgets: its movement search capped at 265, 750 and 3,000 forward-model steps a tick for the team. |
 

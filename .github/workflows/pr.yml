@@ -56,12 +56,12 @@ jobs:
         working-directory: trusted/game/assets
         run: |
           while read -r f; do
-            odin build ../../harness -collection:sr=.. -collection:sdk=../../sdk "-collection:cand=$PWD/../../$f" -collection:opp=../../anchors/stock -o:minimal -out:/tmp/native-check
+            odin build ../../runner/native -collection:sr=.. -collection:sdk=../../sdk "-collection:cand=$PWD/../../$f" -collection:opp=../../house/stock -o:minimal -out:/tmp/native-check
             echo "native build of $f: ok"
           done < "$GITHUB_WORKSPACE/folders.txt"
       - name: module build, anchors
         run: |
-          trusted/tools/ci-build.sh anchors
+          trusted/tools/ci-build.sh house
           mkdir -p build
           while read -r f; do trusted/tools/ci-build.sh bot "trusted/$f" "build/$(echo "$f" | tr / _).wasm"; done < folders.txt
       - name: quick test against the anchors

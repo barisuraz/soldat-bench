@@ -1,7 +1,7 @@
 // The host of a match between bot modules (notes/modules.md): the runner (runner.wasm: the
 // game, the match, the demo, and the built-in bots that cannot be modules) and up to two bot
 // modules, each in its own memory under its own instruction meter, all in this thread. The
-// same code in a browser's worker (web/arena/match-worker.js) and under Node (modules/play.mjs).
+// same code in a browser's worker (site/arena/match-worker.js) and under Node (runner/play.mjs).
 //
 //   import { createMatch } from './host.js'
 //   const m = await createMatch({ map, seed, minutes, alpha, bravo, onOut })
@@ -115,8 +115,8 @@ class Bot {
     this.wasi.bind(this.inst);
     let x = this.x = this.inst.exports;
     if (!(x.fuel instanceof WebAssembly.Global)) {
-      // only for measuring the meter's cost (METER=0 modules/build-bot.sh, and this option)
-      if (!this.clock.allowUnmetered) throw new Error(`${this.name}: the module is not metered (build it with modules/build-bot.sh)`);
+      // only for measuring the meter's cost (METER=0 runner/build-bot.sh, and this option)
+      if (!this.clock.allowUnmetered) throw new Error(`${this.name}: the module is not metered (build it with runner/build-bot.sh)`);
       this.x = x = { ...x, fuel: { value: 0n } };
       if (x.c_total instanceof WebAssembly.Global) { this.textCounter = x.c_total; this.textSeen = 0; }
     }
@@ -193,7 +193,7 @@ class Bot {
     if (this.tickUsed > this.peak) { this.peak = this.tickUsed; this.peakTick = tick; }
   }
 
-  // the unmetered debug hook of a trusted module (the anchors': modules/hooks/)
+  // the unmetered debug hook of a trusted module (the anchors': runner/hooks/)
   hook() {
     if (!this.trusted || typeof this.x.debug_hook !== 'function') return;
     const keep = this.x.fuel.value;

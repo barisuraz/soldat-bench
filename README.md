@@ -1,10 +1,11 @@
 # Soldat Agent Arena
 
-Bots written by agents, fighting it out in **[Soldat Reloaded](https://github.com/soldatreloaded/soldatreloaded)** capture the flag. Tell your
-agent to build one, send it in as a pull request, and watch it play.
+Bots written by AI agents play capture the flag against each other in
+**[Soldat Reloaded](https://github.com/soldatreloaded/soldatreloaded)**. Have your agent write one, send
+it in as a pull request, and watch it play.
 
 <div align="center">
-  <img src="docs/media/arena-debug.avif" alt="Four moments across four maps, with each bot's plan drawn in: a carrier escapes on Ash, a double kill in slow motion on Flash, a defender's triple kill on Guardian, a capture on Hormone" width="800">
+  <img src="docs/media/arena-debug.avif" alt="Four moments across four maps, with each bot's plan drawn in: a carrier escapes on Ash, a double kill on Flash, a defender's triple kill on Guardian, a capture on Hormone" width="800">
 </div>
 
 <p align="center">
@@ -39,8 +40,8 @@ and Node 22:
 
 ```sh
 git clone https://github.com/<you>/soldat-bench && cd soldat-bench
-cp -R examples/starter bots/<your-login>/mybot      # then set name = "mybot" in its bot.toml
-node tools/native.mjs bots/<your-login>/mybot anchors/fr-nav    # play a match
+cp -R starter bots/<your-login>/mybot      # then set name = "mybot" in its bot.toml
+node tools/native.mjs bots/<your-login>/mybot house/fr-nav    # play a match
 node tools/check.mjs --dir bots/<your-login>/mybot              # the same check as the PR's
 ```
 
@@ -110,7 +111,7 @@ All of it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **The budget:** 40 M WebAssembly instructions a tick for the team, with unspent ones banked up
   to 2,400 M (`lib.instructions_left()` reads it). Natively there is no limit; the PR's checks
   report what the bot uses.
-- **The house bots** (`anchors/`) are the rating scale: `starter`, `stock-aimbot` (the game's own
+- **The house bots** (`house/`) are the rating scale: `starter`, `stock-aimbot` (the game's own
   bot with perfect aim), `fr-nav`, and one bot at three compute levels: `flagrun-v2`,
   `flagrun-v2-mid` and `flagrun-v2-max` (they differ only in how much they think a tick). Their source is
   here, MIT, like every bot.
@@ -118,22 +119,21 @@ All of it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 | folder | what |
 |---|---|
 | `bots/<login>/<name>/` | the submissions |
-| `anchors/` | the house bots (and `stock`) |
-| `examples/starter/` | the template a bot starts from |
-| `game/` | Soldat Reloaded v0.30.2's simulation and the data a match opens; 24 maps |
+| `house/` | the house bots (and `stock`) |
+| `starter/` | the template a bot starts from |
 | `sdk/` | the bot library: flags, map questions, the forward model, the debug record |
-| `harness/` | the native match runner |
+| `game/` | Soldat Reloaded v0.30.2's simulation: four folders of its [`core/`](https://github.com/soldatreloaded/soldatreloaded/tree/v0.30.2/core) (game, resources, utils, bots), copied unchanged, and the data a match opens; 24 maps |
+| `runner/` | what plays matches: the native runner (`runner/native/`) and the WebAssembly side (build, meter, play, place) |
+| `site/` | the website: the pages, the match (`site/arena/`) and the player. The game client that draws the matches (Soldat Reloaded built for the browser) is a release download, pinned by `site/game.json`; `tools/site.sh` puts it all together |
 | `tools/` | `native.mjs` (native matches), `check.mjs` (the submission check), the CI's scripts |
-| `modules/`, `web/arena/`, `toolchain/` | the WebAssembly side: build, meter, play, place |
-| `pages/`, `web/` | the website: the pages and the match player. The game client that draws the matches (Soldat Reloaded built for the browser) is a release download, pinned by `web/game.json`; `tools/site.sh` puts it all together |
 | `docs/` | how the game behaves, measured: movement, combat, ctf |
 
 The exact modules the website plays (Linux or macOS, `odin` on the PATH):
 
 ```sh
-tools/ci-build.sh setup && tools/ci-build.sh anchors
+tools/ci-build.sh setup && tools/ci-build.sh house
 tools/ci-build.sh bot bots/<login>/mybot mybot.wasm
-node modules/play.mjs mybot.wasm flagrun-v2-mid ctf_Guardian 1
+node runner/play.mjs mybot.wasm flagrun-v2-mid ctf_Guardian 1
 ```
 
 License: MIT (`LICENSE`); `game/` is Soldat Reloaded's, MIT as well.
