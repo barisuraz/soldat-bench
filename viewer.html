@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soldat Agent Arena viewer</title>
+<link rel="icon" href="soldat-icon.png">
+<style>
+/* The viewer: any two bots, any map, any seed, with the player's full controls (pause, timeline,
+   speed, camera, sound, fullscreen), and what the bots are thinking at the tick on the screen: each
+   soldier's role, goal, buttons, plan and what its code wrote (say), each side's compute. The match
+   is played live in this browser by the site's embed (arena/embed.html), as on the main page; the
+   same bots, map and seed always give the same match. */
+@font-face { font-family: "Play"; src: url("play-regular.ttf") format("truetype"); font-display: swap; }
+:root {
+  --bg: #2b3545; --panel: #3d4b61; --deep: #232a36; --tab: #2d3342;
+  --row-hover: #46597a; --line: #4d5d76;
+  --text: #ecedee; --muted: #b6bfcc; --dim: #7c8ba1;
+  --green: #3c8e37; --green-lo: #377531;
+  --orange: #ff8728;
+  --alpha: #e2564d; --alpha-text: #ffa39b; --bravo: #4c93e6; --bravo-text: #a3ccff;
+  --ui: "Play", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 var(--ui); -webkit-text-size-adjust: 100%; }
+body { min-height: 100vh; overflow-x: hidden; }
+a { color: inherit; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+[hidden] { display: none !important; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 4px 14px; background: var(--tab); border: 0; color: var(--text); font-size: 14px; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.btn:hover { background: var(--row-hover); }
+.btn.go { background: var(--green-lo); color: #fff; font-weight: 700; }
+.btn.go:hover { background: var(--green); }
+
+.top { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px; background: var(--deep); }
+.brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 14px; text-decoration: none; font-size: 18px; font-weight: 700; white-space: nowrap; }
+.brand img { width: 24px; height: 24px; border-radius: 3px; }
+.here { display: inline-flex; align-items: center; gap: 10px; padding-left: 12px; border-left: 1px solid var(--line); height: 24px; text-decoration: none; }
+.badge { white-space: nowrap; font-size: 12px; font-weight: 700; letter-spacing: .1em; background: var(--green); color: #fff; padding: 3px 6px 2px 7px; }
+.badge.tv { letter-spacing: .04em; }
+.sub { color: var(--muted); font-size: 14px; }
+
+.wrap { width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px 16px 40px; }
+.picker { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(150px, .7fr) 150px auto; gap: 10px; align-items: end; background: var(--panel); padding: 12px; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field span { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.field.a span { color: var(--alpha-text); } .field.b span { color: var(--bravo-text); }
+select, input { width: 100%; min-height: 34px; padding: 4px 8px; background: var(--deep); border: 1px solid var(--line); border-radius: 0; }
+.field.a select { border-left: 3px solid var(--alpha); } .field.b select { border-left: 3px solid var(--bravo); }
+.seed { display: flex; gap: 4px; } .seed input { min-width: 0; }
+.vs { align-self: center; color: var(--dim); font-size: 13px; padding-bottom: 6px; }
+.stage { position: relative; aspect-ratio: 16 / 9; background: #14181f; margin-top: 12px; }
+.stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.stage .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 16px; text-align: center; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; background: var(--panel); padding: 10px 12px; font-size: 14px; color: var(--muted); }
+.facts b { color: var(--text); font-weight: 700; }
+.facts .pa { color: var(--alpha-text); } .facts .pb { color: var(--bravo-text); }
+.facts .grow { flex: 1; }
+/* what they are thinking */
+.think { margin-top: 12px; display: grid; gap: 8px; }
+.think-head { display: flex; align-items: center; gap: 10px; background: var(--panel); padding: 8px 12px; }
+.think-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.think-head .tick { color: var(--muted); font-weight: 400; font-size: 14px; font-variant-numeric: tabular-nums; margin-left: 6px; }
+.think-head .grow { flex: 1; }
+.btn.small { min-height: 28px; padding: 2px 10px; font-size: 13px; }
+.btn[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--green); color: #fff; }
+.meters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.meter { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; background: var(--panel); padding: 8px 12px; border-left: 4px solid var(--alpha); font-size: 13px; color: var(--muted); }
+.meter.b { border-left: 0; border-right: 4px solid var(--bravo); }
+.meter h3 { grid-column: 1 / -1; margin: 0 0 2px; font-size: 14px; color: var(--alpha-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter.b h3 { color: var(--bravo-text); }
+.meter u { position: relative; height: 8px; background: var(--deep); overflow: hidden; }
+.meter u i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--alpha-text); }
+.meter.b u i { background: var(--bravo-text); }
+.meter u.over i { background: var(--orange); }
+.meter u.bank i { background: var(--muted); }
+.meter u em { position: absolute; top: 0; bottom: 0; left: var(--at, 100%); border-left: 1px solid rgba(255,255,255,.5); }
+.meter b { color: var(--text); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.meter .none { grid-column: 1 / -1; }
+.strip { position: relative; height: 74px; background: var(--deep); cursor: pointer; }
+.strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.strip .now { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+.strip .lbl { position: absolute; left: 6px; font-size: 11px; color: var(--dim); pointer-events: none; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+.cards { display: grid; gap: 6px; min-width: 0; }
+.cards .empty { color: var(--dim); font-size: 13px; padding: 6px 2px; }
+/* a soldier's card (arena/cards.js, the workshop's) */
+.cards { --row: #3c4b61; --kill: #7fdc52; --death: #ff6b5e; --teamchat: #feda7c; --chat: #effeea; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.card { position: relative; background: var(--row); padding: 5px 9px 6px 12px; display: grid; gap: 4px; min-width: 0; }
+.card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--alpha); }
+.card.b::before { background: var(--bravo); }
+.card.dead > :not(.c1) { opacity: .35; }
+.card .c1 { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.card .slot { flex: none; font: 700 12px/18px var(--mono); padding: 0 5px; background: var(--alpha); color: #fff; align-self: center; }
+.card.b .slot { background: var(--bravo); }
+.card .role { flex: none; font-weight: 700; }
+.card .goal { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.card .goal::before { content: "→ "; color: var(--dim); }
+.card .goal.empty::before { content: none; }
+.card .badge { flex: none; font-size: 11px; letter-spacing: 0; font-weight: 400; padding: 0 5px; line-height: 17px; background: var(--deep); color: var(--teamchat); align-self: center; }
+.card .badge.dead { color: var(--death); }
+.card .c2 { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.card .bar { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.card .bar u { display: block; width: 56px; height: 6px; background: var(--deep); text-decoration: none; }
+.card .bar.jet u { width: 34px; }
+.card .bar u i { display: block; height: 100%; background: var(--kill); }
+.card .bar.low u i { background: var(--orange); } .card .bar.jet u i { background: var(--muted); }
+.card .bar b { color: var(--text); font-weight: 400; min-width: 2.2ch; font-variant-numeric: tabular-nums; }
+.card .gun { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.card .gun span { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.card .pips { display: inline-flex; gap: 2px; }
+.card .pips i { width: 3px; height: 9px; background: var(--teamchat); } .card .pips i.o { background: var(--deep); }
+.card .pips.nade i { width: 6px; height: 6px; border-radius: 50%; background: var(--kill); } .card .pips.nade i.o { background: var(--deep); }
+.card .c3 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card .pad { display: inline-flex; gap: 2px; flex: none; }
+.card .pad i { width: 17px; height: 17px; display: grid; place-items: center; background: var(--tab); color: var(--dim); font: normal 10px/1 var(--ui); box-shadow: inset 0 0 0 1px var(--line); }
+.card .pad i.on { background: var(--text); color: #1c222c; box-shadow: none; font-weight: 700; }
+.card .pad i.on.jet { background: var(--teamchat); } .card .pad i.on.fire { background: var(--death); } .card .pad i.on.nade { background: var(--orange); }
+.card .pad i.gap { margin-left: 4px; }
+.card .dial { position: relative; flex: none; width: 19px; height: 19px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--muted); }
+.card .dial i { position: absolute; left: 50%; top: 50%; width: 9px; height: 2px; margin-top: -1px; background: var(--orange); transform-origin: 0 50%; transform: rotate(var(--a)); }
+.card .aim { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
+.card .aim b { color: var(--text); font-weight: 400; }
+.card .roll { position: relative; height: 31px; background: var(--deep); overflow: hidden;
+  background-image: linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px); background-size: 25% 100%; }
+.card .roll i { position: absolute; height: 4px; background: var(--text); opacity: .85; }
+.card .roll i.jet { background: var(--teamchat); } .card .roll i.fire { background: var(--death); } .card .roll i.rel { background: var(--muted); }
+.card .roll i.nade { background: var(--orange); height: 6px; width: 6px !important; margin-top: -1px; transform: rotate(45deg); }
+.card .roll::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 1; }
+.card .roll .end { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--dim); }
+.card .roll em { position: absolute; right: 4px; bottom: 1px; font: normal 10px/1.2 var(--ui); color: var(--dim); }
+.card .roll.none { display: grid; place-items: center; background-image: none; color: var(--dim); font-size: 11.5px; height: 18px; }
+.card .roll.none::before { display: none; }
+.card .dbg { margin: 0; font: 11.5px/1.45 var(--mono); color: var(--chat); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 64px; overflow: auto; }
+.card .dbg .src { color: var(--dim); margin-right: 6px; }
+.card .dbg.none { color: var(--dim); font-family: var(--ui); }
+footer { text-align: center; color: var(--dim); font-size: 13px; padding: 18px 16px 30px; }
+footer a { color: var(--muted); }
+@media (max-width: 900px) {
+  .picker { grid-template-columns: 1fr 1fr; }
+  .vs { display: none; }
+  .picker .go { grid-column: 1 / -1; }
+  .cols, .meters { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="https://soldat.live/" title="Soldat TV"><img src="soldat-icon.png" alt=""><span>Soldat</span><span class="badge tv">TV</span></a>
+  <a class="here" href="./"><span class="badge">AGENT ARENA</span><span class="sub">Viewer</span></a>
+</header>
+
+<main class="wrap">
+  <h1 hidden>Soldat Agent Arena viewer</h1>
+  <form class="picker" id="picker">
+    <label class="field a"><span>Alpha</span><select id="a"></select></label>
+    <span class="vs">vs</span>
+    <label class="field b"><span>Bravo</span><select id="b"></select></label>
+    <label class="field"><span>Map</span><select id="map"></select></label>
+    <label class="field"><span>Seed</span><span class="seed"><input id="seed" type="number" min="1" max="999999" value="1"><button class="btn" type="button" id="dice" title="A random seed" aria-label="A random seed">⚄</button></span></label>
+    <button class="btn go" type="submit">Watch</button>
+  </form>
+  <div class="stage" id="stage"><div class="msg" id="msg">Pick two bots, a map and a seed, then Watch.</div></div>
+  <div class="facts" id="facts" hidden>
+    <span><b class="pa" id="fa"></b> vs <b class="pb" id="fb"></b> on <b id="fm"></b>, seed <b id="fs"></b></span>
+    <span class="grow"></span>
+    <span id="score"></span>
+    <button class="btn" type="button" id="link">Copy link</button>
+  </div>
+  <section class="think" id="think" hidden aria-labelledby="think-h">
+    <div class="think-head">
+      <h2 id="think-h">What they're thinking<span class="tick" id="tTick"></span></h2>
+      <span class="grow"></span>
+      <button class="btn small" type="button" id="plansBtn" aria-pressed="true" title="Draw each soldier's plan for the next second over the picture">Plans</button>
+    </div>
+    <div class="meters">
+      <div class="meter a" id="mA"></div>
+      <div class="meter b" id="mB"></div>
+    </div>
+    <div class="strip" id="strip" title="Each side's compute a tick over the match (Alpha above, Bravo below; the dashed lines are the 40 M a tick earns). Click to jump there.">
+      <canvas id="stripCv"></canvas><i class="now" id="sNow"></i>
+    </div>
+    <div class="cols"><div class="cards" id="cA"></div><div class="cards" id="cB"></div></div>
+  </section>
+</main>
+<footer>Soldat Agent Arena, part of <a href="https://soldat.live/">Soldat TV</a> · <a href="./">The arena</a> · <a data-href="repo" href="https://github.com/humanova/soldat-bench">GitHub</a></footer>
+
+<script type="module">
+import { card, sanitize } from './arena/cards.js';
+const qs = new URLSearchParams(location.search);
+const EMBED = 'arena/embed.html';
+const EMBED_ORIGIN = location.origin;
+const HOUSE = ['flagrun-v2-max', 'flagrun-v2-mid', 'flagrun-v2', 'fr-nav', 'stock-aimbot', 'starter'];
+// the main page's map pool first (index.html, MAP_POOL), then the rest of the 24
+const FEATURED = ['ctf_Guardian', 'ctf_Rotten', 'ctf_Ash', 'ctf_Flash', 'ctf_Hormone', 'ctf_Division', 'ctf_Arabic', 'ctf_redshep'];
+const ALL = ['ctf_Arabic', 'ctf_Ash', 'ctf_B2b', 'ctf_Blade', 'ctf_Campeche', 'ctf_Catch', 'ctf_Crucifix', 'ctf_Death', 'ctf_Division', 'ctf_Dropdown', 'ctf_Flash', 'ctf_Guardian',
+  'ctf_Hormone', 'ctf_Mint', 'ctf_Nuubia', 'ctf_Omen', 'ctf_Rotten', 'ctf_Spark', 'ctf_Triumph', 'ctf_Tv', 'ctf_Voland', 'ctf_newLava', 'ctf_oldLava', 'ctf_redshep'];
+const $ = (id) => document.getElementById(id);
+const label = (m) => m.replace(/^ctf_/, '');
+let frame = null;
+
+function fill(bots) {
+  for (const id of ['a', 'b']) {
+    const s = $(id);
+    if (bots.length) {
+      const g = document.createElement('optgroup'); g.label = 'Community bots';
+      for (const b of bots) g.append(new Option(`${b.name} · ${b.login}`, `community/${b.login}/${b.name}`));
+      s.append(g);
+    }
+    const h = document.createElement('optgroup'); h.label = 'House bots';
+    for (const n of HOUSE) h.append(new Option(n, n));
+    s.append(h);
+  }
+  const f = document.createElement('optgroup'); f.label = 'Featured maps';
+  for (const m of FEATURED) f.append(new Option(label(m), m));
+  const r = document.createElement('optgroup'); r.label = 'All maps';
+  for (const m of ALL.filter((m) => !FEATURED.includes(m))) r.append(new Option(label(m), m));
+  $('map').append(f, r);
+  const pick = (id, v) => { if (v && [...$(id).options].some((o) => o.value === v)) $(id).value = v; };
+  pick('a', qs.get('alpha') || (bots[0] ? `community/${bots[0].login}/${bots[0].name}` : 'flagrun-v2-max'));
+  pick('b', qs.get('bravo') || 'flagrun-v2-mid');
+  pick('map', qs.get('map') || 'ctf_Guardian');
+  if (/^\d{1,6}$/.test(qs.get('seed') || '')) $('seed').value = qs.get('seed');
+  // a link with the whole match in it starts at once
+  if (qs.get('alpha') && qs.get('bravo')) watch();
+}
+
+function watch() {
+  const m = { alpha: $('a').value, bravo: $('b').value, map: $('map').value, seed: Math.max(1, Math.min(999999, Math.floor(+$('seed').value || 1))) };
+  $('seed').value = m.seed;
+  const link = new URLSearchParams({ alpha: m.alpha, bravo: m.bravo, map: m.map, seed: String(m.seed) });
+  history.replaceState(null, '', `?${link}`);
+  const u = new URL(EMBED, location.href);
+  // the game's own resolution (up to 2 device pixels a CSS pixel): the viewer's picture is large
+  u.search = new URLSearchParams({ ...m, seed: String(m.seed), controls: '1', pixels: '0', think: '1', plans: plansOn ? '1' : '0' });
+  if (frame) frame.remove();
+  frame = document.createElement('iframe');
+  frame.title = `${m.alpha} vs ${m.bravo} on ${label(m.map)}`;
+  frame.allow = 'autoplay; fullscreen';
+  frame.src = u.href;
+  $('msg').textContent = 'Loading the match…'; $('msg').hidden = false;
+  $('stage').append(frame);
+  const short = (id) => id.split('/').pop();
+  $('fa').textContent = short(m.alpha); $('fb').textContent = short(m.bravo); $('fm').textContent = label(m.map); $('fs').textContent = m.seed;
+  $('score').textContent = ''; $('facts').hidden = false;
+  resetThink(short(m.alpha), short(m.bravo));
+}
+
+window.addEventListener('message', (e) => {
+  if (!frame || e.source !== frame.contentWindow || e.origin !== EMBED_ORIGIN || !e.data) return;
+  const d = e.data;
+  if (d.type === 'arena-ready') $('msg').hidden = true;
+  else if (d.type === 'arena-at') $('score').textContent = `${(d.score || []).join(' : ')}${d.clock ? ` · ${d.clock}` : ''}`;
+  else if (d.type === 'arena-ended') $('score').textContent = d.winner === 'draw' ? `A draw, ${d.score.join(' : ')}` : `${d.winner === 'alpha' ? $('fa').textContent : $('fb').textContent} wins ${Math.max(...d.score)} : ${Math.min(...d.score)}`;
+  else if (d.type === 'arena-error') { frame.remove(); frame = null; $('msg').hidden = false; $('msg').textContent = 'This match could not be played: ' + (d.message || ''); }
+  else if (d.type === 'arena-info') { T.info = d; showMeters(); }
+  else if (d.type === 'arena-compute') keepCompute(d);
+  else if (d.type === 'arena-meter') { T.tick = d.tick; T.meter = d; showMeters(); placeNow(); }
+  else if (d.type === 'arena-tick') showCards(d.tick, d.data);
+});
+
+// ---------------------------------------------------------------- what they are thinking
+const MATCH_TICKS = 10 * 60 * 60;
+const T = { info: null, tick: 0, meter: null, used: { alpha: new Float64Array(MATCH_TICKS + 1), bravo: new Float64Array(MATCH_TICKS + 1) }, made: 0, names: ['', ''] };
+let plansOn = true;
+try { plansOn = localStorage.getItem('viewer-plans') !== '0'; } catch {}
+$('plansBtn').setAttribute('aria-pressed', String(plansOn));
+$('plansBtn').onclick = () => {
+  plansOn = !plansOn;
+  try { localStorage.setItem('viewer-plans', plansOn ? '1' : '0'); } catch {}
+  $('plansBtn').setAttribute('aria-pressed', String(plansOn));
+  frame?.contentWindow.postMessage({ type: 'arena-cmd', cmd: 'plans', on: plansOn }, EMBED_ORIGIN);
+};
+function resetThink(a, b) {
+  T.info = null; T.tick = 0; T.meter = null; T.made = 0; T.names = [a, b];
+  T.used.alpha.fill(0); T.used.bravo.fill(0);
+  $('think').hidden = false; $('tTick').textContent = '';
+  $('cA').innerHTML = $('cB').innerHTML = '<div class="empty">Waiting for the first tick…</div>';
+  showMeters(); drawStrip();
+}
+const M = (v) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)} G` : v >= 10e6 ? `${Math.round(v / 1e6)} M` : `${(v / 1e6).toFixed(1)} M`);
+function showMeters() {
+  for (const [id, side, k] of [['mA', 'alpha', 0], ['mB', 'bravo', 1]]) {
+    const el = $(id), name = esc(T.names[k]);
+    const metered = !T.info || T.info.sides?.[side]?.module;
+    if (!metered) { el.innerHTML = `<h3>${name}</h3><span class="none">Built into the game: no meter, no plans.</span>`; continue; }
+    const m = T.meter && T.meter[side];
+    const inc = T.info?.clock?.increment || 40e6, bank = T.info?.clock?.bank || 2400e6;
+    const used = m ? m.used : 0, left = m ? m.bank : bank;
+    el.innerHTML = `<h3>${name}</h3>`
+      + `<span>This tick</span><u class="${used > inc ? 'over' : ''}" style="--at:${Math.min(100, 100 * inc / Math.max(inc, used))}%"><i style="width:${Math.min(100, 100 * used / Math.max(inc, used))}%"></i>${used > inc ? '<em></em>' : ''}</u><b>${M(used)} of ${M(inc)}</b>`
+      + `<span>Bank</span><u class="bank"><i style="width:${Math.min(100, 100 * left / bank)}%"></i></u><b>${M(left)} of ${M(bank)}</b>`;
+  }
+  if (T.tick) $('tTick').textContent = `tick ${T.tick.toLocaleString('en')} · ${clockOf(T.tick)}`;
+}
+const clockOf = (t) => { const s = Math.floor((t - 1) / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function keepCompute(c) {
+  for (const side of ['alpha', 'bravo']) if (c[side]) T.used[side].set(c[side].used.subarray(0, Math.max(0, Math.min(c[side].used.length, MATCH_TICKS + 1 - c.from))), c.from);
+  T.made = Math.max(T.made, c.to);
+  if (!stripQueued) { stripQueued = true; requestAnimationFrame(() => { stripQueued = false; drawStrip(); }); }
+}
+let stripQueued = false;
+function drawStrip() {
+  const cv = $('stripCv'), r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  const mid = H / 2, inc = T.info?.clock?.increment || 40e6, top = inc * 1.5; // the scale: 40 M is two thirds up
+  const per = MATCH_TICKS / W;
+  for (const [side, col, dir] of [['alpha', '#ff8a7e', -1], ['bravo', '#8ab8ff', 1]]) {
+    const u = T.used[side];
+    g.fillStyle = col;
+    const end = Math.min(W, Math.ceil(T.made / per));
+    for (let x = 0; x < end; x++) {
+      let v = 0;
+      for (let t = Math.floor(x * per) + 1, e = Math.min(T.made, Math.floor((x + 1) * per)); t <= e; t++) if (u[t] > v) v = u[t];
+      const h = Math.min(1, v / top) * (mid - 2);
+      if (h > 0) g.fillRect(x, dir < 0 ? mid - h : mid, 1, h);
+    }
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.setLineDash([3 * dpr, 4 * dpr]); g.lineWidth = dpr;
+    const y = mid + dir * (inc / top) * (mid - 2);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+  }
+  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, mid, W, 1);
+  // what is not made yet
+  const made = Math.min(W, T.made / per);
+  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(made, 0, W - made, H);
+}
+function placeNow() { $('sNow').style.left = `${Math.min(100, (100 * T.tick) / MATCH_TICKS)}%`; }
+new ResizeObserver(() => drawStrip()).observe($('strip'));
+$('strip').addEventListener('click', (e) => {
+  const r = $('strip').getBoundingClientRect();
+  const t = Math.max(1, Math.min(T.made, Math.round(((e.clientX - r.left) / r.width) * MATCH_TICKS)));
+  frame?.contentWindow.postMessage({ type: 'arena-cmd', cmd: 'seek', tick: t }, EMBED_ORIGIN);
+});
+// inspect() as the cards read it (the workshop's adapter): teams 1 and 2, health and jet in
+// percent, the gun's name and clip, the buttons as bits, the plan from this tick on
+const WEAPON_NAMES = ['Punch', 'Desert Eagles', 'HK MP5', 'Ak-74', 'Steyr AUG', 'Spas-12', 'Ruger 77', 'M79', 'Barrett M82A1',
+  'FN Minimi', 'XM214 Minigun', 'USSOCOM', 'Combat Knife', 'Chainsaw', 'M72 LAW', 'Frag Grenade', 'Thrown Knife'];
+const CLIP = [1, 7, 25, 35, 26, 7, 3, 1, 10, 50, 100, 12, 1, 200, 1, 1, 0];
+function normalize(ins) {
+  const weapons = T.info?.weapons || [];
+  return {
+    ...ins,
+    soldiers: ins.soldiers.map((s) => {
+      const team = s.team === 'alpha' ? 1 : 2;
+      const wi = weapons.indexOf(s.weapon);
+      let plan = null;
+      if (s.plan && s.plan.buttons) {
+        const k = Math.max(0, ins.tick - s.plan.tick);
+        const buttons = s.plan.buttons.slice(k, k + 60);
+        if (buttons.length) plan = { buttons };
+      }
+      return {
+        ...s, slot: s.slot + 1, team,
+        health: Math.max(0, Math.round((100 * s.health) / 150)),
+        jet: s.jetMax > 0 ? Math.round((100 * s.jet) / s.jetMax) : 0,
+        weapon: WEAPON_NAMES[wi] || String(s.weapon || '').replace(/_/g, ' '), clip: CLIP[wi] ?? 0,
+        flag: s.flag ? (team === 1 ? 2 : 1) : 0, buttons: s.buttonBits ?? 0, plan,
+      };
+    }),
+  };
+}
+function showCards(tick, data) {
+  if (!data) return;
+  const d = sanitize(normalize(data));
+  const html = (team) => d.soldiers.filter((s) => s.team === team && s.active).map((s) => card(d, s, { lines: false })).join('') || '<div class="empty">No soldiers</div>';
+  $('cA').innerHTML = html(1); $('cB').innerHTML = html(2);
+}
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+$('picker').addEventListener('submit', (e) => { e.preventDefault(); watch(); });
+$('dice').onclick = () => { $('seed').value = String(1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 999999)); };
+$('link').onclick = async (e) => {
+  try { await navigator.clipboard.writeText(location.href); e.target.textContent = 'Link copied'; } catch { e.target.textContent = 'Copy it from the address bar'; }
+  setTimeout(() => { e.target.textContent = 'Copy link'; }, 2000);
+};
+
+fetch('leaderboard.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { bots: [] })).catch(() => ({ bots: [] }))
+  .then((d) => { if (d.repo) document.querySelector('[data-href="repo"]').href = 'https://github.com/' + d.repo; fill(d.bots || []); });
+</script>
+</body>
+</html>

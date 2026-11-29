@@ -1,0 +1,12 @@
+{
+ "kind": "soldat-bench-community",
+ "version": 1,
+ "updated": "2026-11-29T20:36:20.404Z",
+ "repo": "humanova/soldat-bench",
+ "scales": {
+  "top": "flagrun-v2-max = 0, flagrun-v2-mid = -171, flagrun-v2 = -444",
+  "bottom": "stock-aimbot = 0, fr-nav = +314, starter = -232",
+  "note": "the two scales are not joined; a bot is shown on the top scale once it has a rating there"
+ },
+ "bots": []
+}
