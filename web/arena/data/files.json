@@ -1,0 +1,178 @@
+{
+ "pack": "common.pack",
+ "common": [
+  "data/anims/barret.poa",
+  "data/anims/bezbroni.poa",
+  "data/anims/biega.poa",
+  "data/anims/biegatyl.poa",
+  "data/anims/bije.poa",
+  "data/anims/celuje.poa",
+  "data/anims/celujeodrzut.poa",
+  "data/anims/change.poa",
+  "data/anims/cieszy.poa",
+  "data/anims/cieszy_breakdown.poa",
+  "data/anims/cieszy_dab.poa",
+  "data/anims/cieszy_yeah.poa",
+  "data/anims/cigar.poa",
+  "data/anims/clipin.poa",
+  "data/anims/clipout.poa",
+  "data/anims/gora.poa",
+  "data/anims/goraodrzut.poa",
+  "data/anims/kolba.poa",
+  "data/anims/krocze.poa",
+  "data/anims/kuca.poa",
+  "data/anims/kucaidzie.poa",
+  "data/anims/kucaidzietyl.poa",
+  "data/anims/laduje.poa",
+  "data/anims/lezy.poa",
+  "data/anims/lezyidzie.poa",
+  "data/anims/match.poa",
+  "data/anims/odrzut.poa",
+  "data/anims/odrzut2.poa",
+  "data/anims/rucha.poa",
+  "data/anims/rzuca.poa",
+  "data/anims/samo.poa",
+  "data/anims/samo2.poa",
+  "data/anims/shotgun.poa",
+  "data/anims/skok.poa",
+  "data/anims/skokdolobrot.poa",
+  "data/anims/skokdolobrottyl.poa",
+  "data/anims/skokwbok.poa",
+  "data/anims/slideback.poa",
+  "data/anims/smoke.poa",
+  "data/anims/spada.poa",
+  "data/anims/stoi.poa",
+  "data/anims/szcza.poa",
+  "data/anims/takeoff.poa",
+  "data/anims/wipe.poa",
+  "data/anims/wstaje.poa",
+  "data/anims/wyrzuca.poa",
+  "data/bots/Admiral.json",
+  "data/bots/Billy.json",
+  "data/bots/Blain.json",
+  "data/bots/Boogie Man.json",
+  "data/bots/Commando.json",
+  "data/bots/D Dave.json",
+  "data/bots/Danko.json",
+  "data/bots/Dutch.json",
+  "data/bots/John.json",
+  "data/bots/Kruger.json",
+  "data/bots/Poncho.json",
+  "data/bots/Roach.json",
+  "data/bots/Sgt. Mac.json",
+  "data/bots/Sniper.json",
+  "data/bots/Stevie.json",
+  "data/bots/Terminator.json",
+  "data/objects/flag.po",
+  "data/objects/gostek.po",
+  "data/objects/karabin.po",
+  "data/objects/kit.po",
+  "data/objects/para.po"
+ ],
+ "maps": {
+  "ctf_Guardian": [
+   "data/maps/ctf_Guardian.pms"
+  ],
+  "ctf_Rotten": [
+   "data/maps/ctf_Rotten.pms"
+  ],
+  "ctf_Spark": [
+   "data/maps/ctf_Spark.pms"
+  ],
+  "ctf_Blade": [
+   "data/maps/ctf_Blade.pms"
+  ],
+  "ctf_Campeche": [
+   "data/maps/ctf_Campeche.pms"
+  ],
+  "ctf_newLava": [
+   "data/maps/ctf_newLava.pms"
+  ],
+  "ctf_Mint": [
+   "data/maps/ctf_Mint.pms"
+  ],
+  "ctf_Division": [
+   "data/maps/ctf_Division.pms"
+  ],
+  "ctf_Arabic": [
+   "data/maps/ctf_Arabic.pms"
+  ],
+  "ctf_Ash": [
+   "data/maps/ctf_Ash.pms"
+  ],
+  "ctf_Triumph": [
+   "data/maps/ctf_Triumph.pms"
+  ],
+  "ctf_Dropdown": [
+   "data/maps/ctf_Dropdown.pms"
+  ],
+  "ctf_redshep": [
+   "data/maps/ctf_redshep.pms"
+  ],
+  "ctf_Flash": [
+   "data/maps/ctf_Flash.pms"
+  ],
+  "ctf_Tv": [
+   "data/maps/ctf_Tv.pms"
+  ],
+  "ctf_B2b": [
+   "data/maps/ctf_B2b.pms"
+  ],
+  "ctf_oldLava": [
+   "data/maps/ctf_oldLava.pms"
+  ],
+  "ctf_Catch": [
+   "data/maps/ctf_Catch.pms"
+  ],
+  "ctf_Death": [
+   "data/maps/ctf_Death.pms"
+  ],
+  "ctf_Voland": [
+   "data/maps/ctf_Voland.pms"
+  ],
+  "ctf_Omen": [
+   "data/maps/ctf_Omen.pms"
+  ],
+  "ctf_Nuubia": [
+   "data/maps/ctf_Nuubia.pms"
+  ],
+  "ctf_Crucifix": [
+   "data/maps/ctf_Crucifix.pms"
+  ],
+  "ctf_Hormone": [
+   "data/maps/ctf_Hormone.pms"
+  ]
+ },
+ "sets": {
+  "Development": [
+   "ctf_Guardian",
+   "ctf_Rotten",
+   "ctf_Spark",
+   "ctf_Blade",
+   "ctf_Campeche",
+   "ctf_newLava"
+  ],
+  "Validation": [
+   "ctf_Mint",
+   "ctf_Division",
+   "ctf_Arabic",
+   "ctf_Ash",
+   "ctf_Triumph",
+   "ctf_Dropdown"
+  ],
+  "Rest": [
+   "ctf_redshep",
+   "ctf_Flash",
+   "ctf_Tv",
+   "ctf_B2b",
+   "ctf_oldLava",
+   "ctf_Catch",
+   "ctf_Death",
+   "ctf_Voland",
+   "ctf_Omen",
+   "ctf_Nuubia",
+   "ctf_Crucifix",
+   "ctf_Hormone"
+  ]
+ }
+}

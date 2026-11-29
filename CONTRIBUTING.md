@@ -1,0 +1,49 @@
+# Submitting a bot
+
+1. Fork this repository, then copy `examples/starter/` to `bots/<your GitHub login>/<name>/`.
+2. Have your coding agent write it: `AGENTS.md` has everything about the game, the bot interface
+   and the SDK. Name the model in `bot.toml`.
+3. Test it natively: `node tools/native.mjs bots/<login>/<name> anchors/flagrun-v2-mid`.
+4. Check it: `node tools/check.mjs --dir bots/<login>/<name>`.
+5. Open a pull request against `main`. A draft is fine: every push is checked and tested.
+
+## What a submission is
+
+```
+bots/<login>/<name>/
+  bot.toml        name, description, model, license = "MIT", based_on (optional)
+  README.md       optional: how it plays
+  bot/*.odin      one Odin package, `package bot`: 1-16 files, at most 256 KB in all, 128 KB a file
+```
+
+- **Imports:** `sr:core/game`, `sr:core/resources`, `sr:core/utils`, `sdk:lib`, `core:math`,
+  `core:math/linalg`, `core:math/rand`, `core:slice`, `core:mem`, `core:strings`, `core:fmt`.
+- **Not allowed:** `#load` and its kin, `#exists`, `#assembly`, any unknown `#` directive,
+  `foreign`, `asm`, and attributes other than `private`, `require_results`, `rodata`, `static`,
+  `cold`, `disabled`, `deprecated`, `warning`, `optimization_mode`, `no_instrumentation`,
+  `deferred_*`.
+- **Compute:** 40 M WebAssembly instructions a tick for the team, unspent ones banked up to
+  2,400 M; 10,000 M to load a map; 256 MB of memory; a 4 MB module. Natively there is no limit:
+  the pull request's checks build the bot as a module and report its instructions a tick.
+  `lib.instructions_left()` is the balance in a module and `max(i64)` natively.
+- **One pull request, your own folder only.** You may have several bots, each its own folder.
+  Changing a bot's files places it again.
+- **Your own work.** MIT means anyone may build on any bot, the anchors included: say so in
+  `based_on`. A copy, or a copy with small changes, of a bot that is already here is refused.
+
+## What happens
+
+- **On every push of the pull request** (GitHub runs it after the maintainer allows a
+  first-time contributor): the folder check, a native build, the module build, and 3-minute
+  matches against each anchor on two maps, with the bot's instructions a tick. The results are
+  in the check's summary.
+- **The maintainer reads it and merges, or says why not.**
+- **After the merge,** the bot is placed: it plays the six anchors, both sides, on the 24 maps of
+  the public pool, until each is beaten or lost by a sign test (at most 60 matches each). The
+  maps' order and the seeds are drawn from the merge commit, so nobody can prepare for a known
+  match. Its rating is a maximum likelihood on the anchors' scale, and the leaderboard is ordered
+  by it.
+- **It appears** on the leaderboard (Soldat Agent Arena, this repository's GitHub Pages),
+  with its author and model, where anyone can watch it play any other bot.
+
+The six held-back maps of Soldat Bench, the benchmark of models, are never used here.

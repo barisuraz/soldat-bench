@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Soldat Agent Arena match</title>
+<style>
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #0b0d10; overflow: hidden; }
+  /* on the main page the picture is only watched: no click reaches the game (the controls are ours) */
+  body.still #screen iframe { pointer-events: none; }
+  #screen, #screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  /* the plans, over the game's picture (not over the player's bar, when it has one) */
+  #plans { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
+  #note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px;
+    color: #b8bec6; font: 14px/1.4 system-ui, sans-serif; text-align: center; pointer-events: none; }
+  #note.error { color: #ff9b8f; }
+  #tools { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; opacity: 0; transition: opacity .2s; }
+  body:hover #tools, #tools:focus-within { opacity: 1; }
+  #tools button { font: 600 12px/1 system-ui, sans-serif; color: #eef0f2; background: rgba(0, 0, 0, .6);
+    border: 1px solid rgba(255, 255, 255, .25); border-radius: 4px; padding: 7px 9px; cursor: pointer; }
+  #tools button:hover { background: rgba(0, 0, 0, .8); }
+  @media (hover: none) { #tools { opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<canvas id="plans" aria-hidden="true"></canvas>
+<div id="note">Loading the match...</div>
+<div id="tools" hidden>
+  <button id="sound" type="button" aria-pressed="false">Sound off</button>
+  <button id="full" type="button">Fullscreen</button>
+</div>
+<script type="module" src="embed.js"></script>
+</body>
+</html>

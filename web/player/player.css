@@ -1,0 +1,93 @@
+/* Flagrun's clip player. The bar, its timeline and marks, the buttons and the menu tabs are
+   Soldat TV's replay bar, copied from soldat-web-reloaded/web/spectate.css (the :root colours,
+   .icon-btn, .seg, .swatch, .replaybar and .rp-*; MIT, see ../game/LICENSE-soldat-web), set
+   along the bottom of the frame instead of over the picture, with Flagrun's additions after. */
+:root {
+  --bg: #313d4f; --panel: #3d4b61; --deep: #2c3341; --tab: #2d3342; --row-hover: #475a76; --line: #4a5a72;
+  --text: #e9e9e9; --muted: #a3adbb; --dim: #6c7c92; --green: #3c8e37; --orange: #ff8728;
+  --alpha: #d8473a; --bravo: #3f74e0; --alpha-text: #ff8a7e; --bravo-text: #8ab0ff;
+  --glass: rgba(45, 54, 70, .9);
+  color-scheme: dark;
+}
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--text);
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { display: flex; flex-direction: column; }
+button { font: inherit; cursor: pointer; }
+svg { display: block; }
+
+/* the picture, and the teams' names over its top */
+.view { position: relative; flex: 1; min-height: 0; }
+canvas { display: block; width: 100%; height: 100%; outline: none; }
+/* the game hides the cursor over its canvas (as in play); over a match to watch it stays */
+canvas#game { cursor: default !important; }
+.top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px;
+  padding: 5px 10px; background: linear-gradient(rgba(0,0,0,.6), transparent); pointer-events: none; }
+.team { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600;
+  text-shadow: 1px 1px 0 #000; }
+.team.alpha { color: var(--alpha-text); }
+.team.bravo { color: var(--bravo-text); text-align: right; }
+.status { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted);
+  text-align: center; pointer-events: none; }
+
+/* Soldat TV's: */
+.icon-btn { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; background: none;
+  border: 0; color: var(--text); font-size: 20px; line-height: 1; flex: none; }
+.icon-btn:hover { background: rgba(255, 255, 255, .1); }
+.icon-btn svg { width: 19px; height: 19px; }
+.icon-btn[aria-expanded="true"] { background: var(--green); }
+.seg { height: 30px; padding: 0 12px; background: var(--tab); border: 0; color: #8593a8; font-size: 13px; font-weight: 700; flex: none; }
+.seg:hover { color: var(--text); }
+.seg[aria-pressed="true"] { background: var(--green); color: #fff; }
+.swatch { flex: none; width: 10px; height: 10px; background: var(--dim); }
+.replaybar { position: relative; z-index: 3; display: flex; align-items: center; gap: 6px; height: 40px; flex: none;
+  padding: 0 4px; background: rgba(49, 61, 79, .97); border-top: 1px solid var(--line); }
+.rp-time { flex: none; min-width: 84px; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-speed { flex: none; min-width: 46px; height: 30px; padding: 0 8px; background: var(--tab); border: 0; color: var(--text);
+  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rp-speed:hover { background: var(--row-hover); }
+.rp-line { position: relative; flex: 1; align-self: stretch; min-width: 60px; margin: 0 8px; cursor: pointer; touch-action: none; outline: none; }
+.rp-track { position: absolute; left: 0; right: 0; top: 50%; height: 4px; transform: translateY(-50%); background: var(--deep);
+  overflow: hidden; }
+.rp-line:hover .rp-track, .rp-line.scrubbing .rp-track, .rp-line:focus-visible .rp-track { height: 8px; }
+.rp-ahead { position: absolute; inset: 0; background: var(--line); transform: scaleX(0); transform-origin: 0 50%; } /* a live match: made so far */
+.rp-done { position: relative; display: block; height: 100%; width: 100%; background: var(--green); transform: scaleX(0); transform-origin: 0 50%; }
+/* the thumb moves with a transform of a box as wide as the track (no layout as it moves) */
+.rp-pos { position: absolute; inset: 0; pointer-events: none; transform: translateX(0); }
+.rp-thumb { position: absolute; left: 0; top: 50%; width: 4px; height: 18px; margin-left: -2px; transform: translateY(-50%);
+  background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; }
+.rp-marks { position: absolute; left: 0; right: 0; top: 50%; pointer-events: none; }
+.rp-marks .mark { position: absolute; width: 3px; height: 14px; margin-left: -1.5px; transform: translateY(-50%);
+  background: var(--alpha-text); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
+.rp-marks .mark.t2 { background: var(--bravo-text); }
+.rp-tip { position: absolute; bottom: calc(100% + 6px); transform: translateX(-50%); padding: 3px 7px; background: var(--deep);
+  border: 1px solid var(--line); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  pointer-events: none; }
+
+/* Flagrun's additions: kills as faint ticks under the captures, the score, the camera menu */
+.rp-marks .kill { position: absolute; top: 3px; width: 1px; height: 6px; margin-left: -.5px; background: var(--alpha-text); opacity: .55; }
+.rp-marks .kill.t2 { background: var(--bravo-text); }
+.rp-marks .mark { z-index: 1; }
+.rp-score { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px; height: 30px; background: var(--deep);
+  font: 700 14px/1 ui-monospace, Menlo, monospace; white-space: nowrap; }
+.rp-score .a { color: var(--alpha-text); } .rp-score .b { color: var(--bravo-text); }
+.rp-score .clock { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+.cam { position: relative; flex: none; }
+.cam > .seg { display: flex; align-items: center; gap: 6px; max-width: 150px; color: var(--text); }
+.cam > .seg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu { position: absolute; right: 0; bottom: calc(100% + 6px); min-width: 190px; padding: 4px 0; background: var(--glass);
+  border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; background: none; border: 0;
+  color: var(--text); text-align: left; white-space: nowrap; }
+.menu button:hover { background: var(--row-hover); }
+.menu button[aria-checked="true"] { background: var(--green); color: #fff; }
+.menu button.dead { color: var(--dim); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.menu .hint { padding: 2px 12px 4px; color: var(--muted); font-size: 11px; }
+@media (max-width: 560px) {
+  .rp-time { display: none; }
+  .rp-line { margin: 0 4px; }
+  .cam > .seg { max-width: 90px; padding: 0 8px; }
+}
+@media (max-width: 400px) { .rp-speed, #fs { display: none; } }
+/* &bar=0: the page around the player has the controls (web/workshop/) */
+body.nobar .replaybar { display: none; }

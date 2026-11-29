@@ -1,0 +1,75 @@
+# Every pull request: the submission check, a native build, the module build (metered), and a
+# quick test against the anchors. The scripts that judge a pull request come from the base
+# branch (trusted/); from the pull request only its bot folders are taken. No secrets, a
+# read-only token, and GitHub asks the maintainer before running a first-time contributor's.
+name: bot check
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: the base branch's tools
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+      - name: the pull request
+        uses: actions/checkout@v5
+        with:
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: submission check
+        id: check
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          ASSOC: ${{ github.event.pull_request.author_association }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git -C pr diff --name-status "$BASE" HEAD > changed.txt
+          cat changed.txt
+          M=""; case "$ASSOC" in OWNER|MEMBER|COLLABORATOR) M=--maintainer ;; esac
+          node trusted/tools/check.mjs --root pr --author "$AUTHOR" --changed changed.txt $M
+          # the bot folders, into the trusted tree: everything below runs the base branch's code
+          for f in $(node -e 'const l=require("fs").readFileSync("changed.txt","utf8").split("\n").flatMap(x=>x.split("\t").slice(1)).filter(p=>p.startsWith("bots/")&&p.split("/").length>=4);console.log([...new Set(l.map(p=>p.split("/").slice(0,3).join("/")))].filter(p=>require("fs").existsSync("pr/"+p)).join(" "))'); do
+            mkdir -p "trusted/$(dirname "$f")"; cp -R "pr/$f" "trusted/$f"; echo "$f" >> folders.txt
+          done
+          touch folders.txt
+      - uses: laytan/setup-odin@v2
+        with:
+          release: dev-2026-09
+      - name: toolchain (wasi-sdk 34, binaryen 133, Odin's WASI root)
+        run: trusted/tools/ci-build.sh setup
+      - name: native build (as contributors build it)
+        working-directory: trusted/game/assets
+        run: |
+          while read -r f; do
+            odin build ../../harness -collection:sr=.. -collection:sdk=../../sdk "-collection:cand=$PWD/../../$f" -collection:opp=../../anchors/stock -o:minimal -out:/tmp/native-check
+            echo "native build of $f: ok"
+          done < "$GITHUB_WORKSPACE/folders.txt"
+      - name: module build, anchors
+        run: |
+          trusted/tools/ci-build.sh anchors
+          mkdir -p build
+          while read -r f; do trusted/tools/ci-build.sh bot "trusted/$f" "build/$(echo "$f" | tr / _).wasm"; done < folders.txt
+      - name: quick test against the anchors
+        run: |
+          cd trusted
+          status=0
+          while read -r f; do
+            node tools/smoke.mjs "../build/$(echo "$f" | tr / _).wasm" "$f" --out ../report.md --jobs 4 || status=1
+            cat ../report.md >> "$GITHUB_STEP_SUMMARY"
+          done < ../folders.txt
+          exit $status

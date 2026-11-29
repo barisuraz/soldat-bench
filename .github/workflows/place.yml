@@ -1,0 +1,96 @@
+# After a merge: each bot folder the push changed is built, placed against the anchors on the
+# 24 public pool maps (maps and seeds drawn from the merge commit, which no author can know in
+# advance), and published: the `published` branch (modules, results, leaderboard.json, which
+# soldat.live pulls) and GitHub Pages (the leaderboard page, with its featured matches recorded,
+# and the match itself: tools/site.sh).
+name: placement
+on:
+  push:
+    branches: [main]
+    paths: ['bots/**']
+  workflow_dispatch:
+    inputs:
+      folders:
+        description: 'bot folders to place again (bots/login/name, space-separated); empty: the push''s'
+        required: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: placement
+  cancel-in-progress: false
+jobs:
+  place:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: the published branch
+        run: |
+          if git ls-remote --exit-code origin published >/dev/null; then
+            git worktree add pub origin/published && git -C pub switch -C published
+          else
+            git worktree add --orphan -b published pub
+          fi
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: laytan/setup-odin@v2
+        with:
+          release: dev-2026-09
+      - name: toolchain and anchors
+        run: tools/ci-build.sh setup && tools/ci-build.sh anchors
+      - name: place
+        env:
+          BEFORE: ${{ github.event.before }}
+          FOLDERS: ${{ github.event.inputs.folders }}
+        run: |
+          # (run by hand with no folders: nothing is placed; the board and the featured matches are made again)
+          if [ -z "$FOLDERS" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            FOLDERS=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- bots | awk -F/ 'NF>=4{print $1"/"$2"/"$3}' | sort -u)
+          fi
+          for f in $FOLDERS; do
+            login=$(echo "$f" | cut -d/ -f2); name=$(echo "$f" | cut -d/ -f3)
+            case "$f" in bots/*/*) ;; *) continue ;; esac
+            if [ ! -d "$f" ]; then rm -f "pub/modules/$login/$name.wasm" "pub/results/$login/$name.json"; echo "removed $f"; continue; fi
+            node tools/check.mjs --dir "$f"
+            mkdir -p "pub/modules/$login" "pub/results/$login"
+            tools/ci-build.sh bot "$f" "pub/modules/$login/$name.wasm"
+            node modules/place.mjs "pub/modules/$login/$name.wasm" --draw "$GITHUB_SHA:$f" --jobs 4 --out "pub/results/$login/$name.json"
+            node --input-type=module -e '
+              import { readFileSync, writeFileSync } from "node:fs";
+              import { parseToml } from "./tools/check.mjs";
+              const [res, toml, commit] = process.argv.slice(1);
+              const r = JSON.parse(readFileSync(res, "utf8"));
+              const t = parseToml(readFileSync(toml, "utf8")).values;
+              r.meta = { commit, description: t.description, model: t.model, based_on: t.based_on ?? "" };
+              writeFileSync(res, JSON.stringify(r, null, 1) + "\n");' "pub/results/$login/$name.json" "$f/bot.toml" "$GITHUB_SHA"
+          done
+      - name: leaderboard, page, commit
+        run: |
+          node tools/leaderboard.mjs pub --repo "$GITHUB_REPOSITORY"
+          mkdir -p pub/anchors && cp web/arena/modules/*.wasm pub/anchors/
+          cp pages/* pub/
+          touch pub/.nojekyll
+          cd pub
+          git config user.name "soldat-bench placement"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "placement at $GITHUB_SHA" || echo "nothing new"
+          git push origin published
+      # the page's featured matches, played here and kept as demos (Pages only: they are made
+      # again on every run, so they are not committed to the published branch)
+      - name: featured matches
+        run: node tools/featured.mjs pub --draw "$GITHUB_SHA"
+      # the match itself (the embed, the player, the web game, the house bots): Pages only too
+      - name: the site's match
+        run: tools/site.sh pub
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: pub
+      - uses: actions/deploy-pages@v4

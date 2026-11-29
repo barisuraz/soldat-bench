@@ -1,0 +1,8 @@
+{
+  "what": "Soldat Reloaded's game client built for the browser (WebAssembly), which draws the matches on the website; see the README inside",
+  "commit": "2269b40c0bab9c400b4d9e445814759ef77a77f0",
+  "tag": "web-game-2269b40",
+  "file": "soldat-reloaded-web-2269b40.zip",
+  "bytes": 55365511,
+  "sha256": "f22055a53be162590a9a4f792f2344def0a03d1d54af8236aaede5ecf8ab3f63"
+}

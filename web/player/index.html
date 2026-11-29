@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soldat Bench clip</title>
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<!-- the icons are Soldat TV's (soldat-web-reloaded/web/spectate.html) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 20 20"><path d="M6 3.8v12.4L16 10z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 20 20"><path d="M5.5 4h3v12h-3zm6 0h3v12h-3z" fill="currentColor"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 20 20"><path d="M1.8 10S5 4.5 10 4.5 18.2 10 18.2 10 15 15.5 10 15.5 1.8 10 1.8 10z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/></symbol>
+  <symbol id="i-full" viewBox="0 0 20 20"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3 8h3l4-3.5v11L6 12H3z" fill="currentColor"/><path d="M13 7.2a4 4 0 0 1 0 5.6M15.3 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 20 20"><path d="M3 8h3l4-3.5v11L6 12H3z" fill="currentColor"/><path d="m13 7.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+</svg>
+<div class="view">
+  <canvas id="game"></canvas>
+  <div class="top">
+    <div class="team alpha" id="alpha"></div>
+    <div class="team bravo" id="bravo"></div>
+  </div>
+  <div class="status" id="status">Loading the game...</div>
+</div>
+<div class="replaybar" id="bar">
+  <button id="rp-play" type="button" class="icon-btn" aria-label="Pause (Space)"><svg><use href="#i-pause"/></svg></button>
+  <span id="rp-time" class="rp-time">0:00 / 0:00</span>
+  <div id="rp-line" class="rp-line" role="slider" tabindex="0" aria-label="Time (J, L: 10 s; comma, period: 1 s)" aria-valuemin="0">
+    <div class="rp-track"><i class="rp-done"></i></div>
+    <div class="rp-marks"></div>
+    <div class="rp-pos"><i class="rp-thumb"></i></div>
+    <span class="rp-tip" hidden></span>
+  </div>
+  <span class="rp-score" title="The score and the round's clock"><span class="a" id="sa">0</span>:<span class="b" id="sb">0</span><span class="clock" id="clock"></span></span>
+  <button id="rp-speed" type="button" class="rp-speed" title="Speed">1×</button>
+  <div class="cam">
+    <button id="cam" type="button" class="seg" aria-haspopup="menu" aria-expanded="false" title="Camera (C)"><svg width="15" height="15"><use href="#i-eye"/></svg><span>Auto</span></button>
+    <div id="menu" class="menu" role="menu" hidden></div>
+  </div>
+  <button id="sound" type="button" class="icon-btn" aria-label="Sound on (M)"><svg><use href="#i-mute"/></svg></button>
+  <button id="fs" type="button" class="icon-btn" aria-label="Full screen (F)"><svg><use href="#i-full"/></svg></button>
+</div>
+<script type="module" src="player.js"></script>
+</body>
+</html>
