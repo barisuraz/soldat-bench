@@ -1,12 +1,10 @@
 # After a merge: each bot folder the push changed is built, placed against the house bots on the
 # 24 public pool maps (maps and seeds drawn from the merge commit, which no author can know in
-# advance), and published in two places:
-#   the `published` branch: modules, results, leaderboard.json (the record the next run builds on)
-#   the `arena-site` release: arena-site.tar.gz, the whole site as soldat.live/arena serves it
-#     (the pages, the leaderboard, the featured matches recorded here, the match, the web game);
-#     soldat.live downloads it from releases/download/arena-site/arena-site.tar.gz
-# A push that changes only the site or the house bots makes the board, the featured matches and
-# the site again without placing anything.
+# advance), and published on the `published` branch: the bots' modules, their results,
+# leaderboard.json, and the house bots' modules. soldat.live's backend watches this workflow's runs
+# and, after each one, updates soldat.live/arena from the run's commit and `published`
+# (tools/update-site.sh: the site is built and its featured matches played on the server).
+# A push that changes only the site or the house bots runs it too, without placing anything.
 name: placement
 on:
   push:
@@ -75,25 +73,9 @@ jobs:
         run: |
           node tools/leaderboard.mjs pub --repo "$GITHUB_REPOSITORY"
           mkdir -p pub/house && cp site/arena/modules/*.wasm pub/house/
-          cp site/*.html site/*.ttf site/*.png pub/
           cd pub
           git config user.name "soldat-bench placement"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -m "placement at $GITHUB_SHA" || echo "nothing new"
           git push origin published
-      # the page's featured matches, played here and kept as demos, and the match itself (the
-      # embed, the player, the web game, the house bots): in the site only, never committed,
-      # since they are made again on every run
-      - name: featured matches
-        run: node tools/featured.mjs pub --draw "$GITHUB_SHA"
-      - name: the site's match
-        run: tools/site.sh pub
-      - name: the site, as a release download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tar -C pub --exclude=.git -czf arena-site.tar.gz .
-          gh release view arena-site >/dev/null 2>&1 || gh release create arena-site --latest=false \
-            --title "Arena site" --notes "The whole Soldat Agent Arena site, as soldat.live/arena serves it. Made again after every placement."
-          gh release upload arena-site arena-site.tar.gz --clobber
