@@ -1,13 +1,17 @@
-# After a merge: each bot folder the push changed is built, placed against the anchors on the
+# After a merge: each bot folder the push changed is built, placed against the house bots on the
 # 24 public pool maps (maps and seeds drawn from the merge commit, which no author can know in
-# advance), and published: the `published` branch (modules, results, leaderboard.json, which
-# soldat.live pulls) and GitHub Pages (the leaderboard page, with its featured matches recorded,
-# and the match itself: tools/site.sh).
+# advance), and published in two places:
+#   the `published` branch: modules, results, leaderboard.json (the record the next run builds on)
+#   the `arena-site` release: arena-site.tar.gz, the whole site as soldat.live/arena serves it
+#     (the pages, the leaderboard, the featured matches recorded here, the match, the web game);
+#     soldat.live downloads it from releases/download/arena-site/arena-site.tar.gz
+# A push that changes only the site or the house bots makes the board, the featured matches and
+# the site again without placing anything.
 name: placement
 on:
   push:
     branches: [main]
-    paths: ['bots/**']
+    paths: ['bots/**', 'site/**', 'house/**']
   workflow_dispatch:
     inputs:
       folders:
@@ -15,8 +19,6 @@ on:
         required: false
 permissions:
   contents: write
-  pages: write
-  id-token: write
 concurrency:
   group: placement
   cancel-in-progress: false
@@ -24,8 +26,6 @@ jobs:
   place:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    environment:
-      name: github-pages
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,7 +43,7 @@ jobs:
       - uses: laytan/setup-odin@v2
         with:
           release: dev-2026-09
-      - name: toolchain and anchors
+      - name: toolchain and house bots
         run: tools/ci-build.sh setup && tools/ci-build.sh house
       - name: place
         env:
@@ -76,21 +76,24 @@ jobs:
           node tools/leaderboard.mjs pub --repo "$GITHUB_REPOSITORY"
           mkdir -p pub/house && cp site/arena/modules/*.wasm pub/house/
           cp site/*.html site/*.ttf site/*.png pub/
-          touch pub/.nojekyll
           cd pub
           git config user.name "soldat-bench placement"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -m "placement at $GITHUB_SHA" || echo "nothing new"
           git push origin published
-      # the page's featured matches, played here and kept as demos (Pages only: they are made
-      # again on every run, so they are not committed to the published branch)
+      # the page's featured matches, played here and kept as demos, and the match itself (the
+      # embed, the player, the web game, the house bots): in the site only, never committed,
+      # since they are made again on every run
       - name: featured matches
         run: node tools/featured.mjs pub --draw "$GITHUB_SHA"
-      # the match itself (the embed, the player, the web game, the house bots): Pages only too
       - name: the site's match
         run: tools/site.sh pub
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: pub
-      - uses: actions/deploy-pages@v4
+      - name: the site, as a release download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -C pub --exclude=.git -czf arena-site.tar.gz .
+          gh release view arena-site >/dev/null 2>&1 || gh release create arena-site --latest=false \
+            --title "Arena site" --notes "The whole Soldat Agent Arena site, as soldat.live/arena serves it. Made again after every placement."
+          gh release upload arena-site arena-site.tar.gz --clobber

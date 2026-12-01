@@ -1,5 +1,5 @@
 # Every pull request: the submission check, a native build, the module build (metered), and a
-# quick test against the anchors. The scripts that judge a pull request come from the base
+# quick test against the house bots. The scripts that judge a pull request come from the base
 # branch (trusted/); from the pull request only its bot folders are taken. No secrets, a
 # read-only token, and GitHub asks the maintainer before running a first-time contributor's.
 name: bot check
@@ -59,12 +59,12 @@ jobs:
             odin build ../../runner/native -collection:sr=.. -collection:sdk=../../sdk "-collection:cand=$PWD/../../$f" -collection:opp=../../house/stock -o:minimal -out:/tmp/native-check
             echo "native build of $f: ok"
           done < "$GITHUB_WORKSPACE/folders.txt"
-      - name: module build, anchors
+      - name: module build, house bots
         run: |
           trusted/tools/ci-build.sh house
           mkdir -p build
           while read -r f; do trusted/tools/ci-build.sh bot "trusted/$f" "build/$(echo "$f" | tr / _).wasm"; done < folders.txt
-      - name: quick test against the anchors
+      - name: quick test against the house bots
         run: |
           cd trusted
           status=0

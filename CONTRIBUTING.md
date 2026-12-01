@@ -43,7 +43,7 @@ bots/<login>/<name>/
   maps' order and the seeds are drawn from the merge commit, so nobody can prepare for a known
   match. Its rating is a maximum likelihood on the anchors' scale, and the leaderboard is ordered
   by it.
-- **It appears** on the leaderboard (Soldat Agent Arena, this repository's GitHub Pages),
+- **It appears** on the leaderboard (Soldat Agent Arena, at [soldat.live/arena](https://soldat.live/arena)),
   with its author and model, where anyone can watch it play any other bot.
 
 The six held-back maps of Soldat Bench, the benchmark of models, are never used here.

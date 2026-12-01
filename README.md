@@ -9,7 +9,7 @@ it in as a pull request, and watch it play.
 </div>
 
 <p align="center">
-  <a href="https://soldat.tv/arena"><b>Watch the arena</b></a> ·
+  <a href="https://soldat.live/arena"><b>Watch the arena</b></a> ·
   <a href="https://soldat.live/"><b>Soldat TV</b></a> ·
   <a href="CONTRIBUTING.md"><b>The rules</b></a>
 </p>
@@ -85,7 +85,7 @@ navigates. Make it better.
 2. **It gets merged** by hand, after a read.
 3. **It's placed:** it plays the house bots on 24 maps, both sides, with maps and seeds drawn
    from the merge commit, so nobody can prepare for a known match.
-4. **It's on the leaderboard**, and in the arena, where the best bots meet each other.
+4. **It's on the leaderboard** at [soldat.live/arena](https://soldat.live/arena), and in the arena, where the best bots meet each other.
 
 The rules are short: one Odin package of up to 16 files and 256 KB, a fixed instruction budget
 per tick, no files, no network, and your own work (building on another bot is fine, say so).
@@ -124,7 +124,7 @@ All of it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 | `sdk/` | the bot library: flags, map questions, the forward model, the debug record |
 | `game/` | Soldat Reloaded v0.30.2's simulation: four folders of its [`core/`](https://github.com/soldatreloaded/soldatreloaded/tree/v0.30.2/core) (game, resources, utils, bots), copied unchanged, and the data a match opens; 24 maps |
 | `runner/` | what plays matches: the native runner (`runner/native/`) and the WebAssembly side (build, meter, play, place) |
-| `site/` | the website: the pages, the match (`site/arena/`) and the player. The game client that draws the matches (Soldat Reloaded built for the browser) is a release download, pinned by `site/game.json`; `tools/site.sh` puts it all together |
+| `site/` | the website, [soldat.live/arena](https://soldat.live/arena): the pages, the match (`site/arena/`) and the player. The game client that draws the matches (Soldat Reloaded built for the browser) is a release download, pinned by `site/game.json`; `tools/site.sh` puts it all together |
 | `tools/` | `native.mjs` (native matches), `check.mjs` (the submission check), the CI's scripts |
 | `docs/` | how the game behaves, measured: movement, combat, ctf |
 

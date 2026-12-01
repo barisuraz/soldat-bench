@@ -1,9 +1,9 @@
 #!/bin/bash
-# The website (GitHub Pages, and later soldat.live/arena), put together in a folder: the pages,
+# The website (soldat.live/arena), put together in a folder: the pages,
 # the match (site/arena: the embed, its worker, the runner, the maps), the player, the web game, and
 # the house bots' modules (built by tools/ci-build.sh house).
 #
-#   tools/site.sh <dir>        e.g. the published checkout before it goes to Pages, or a folder
+#   tools/site.sh <dir>        e.g. the published checkout before it is packed for soldat.live, or a folder
 #                              to look at locally (serve it with any static server)
 #
 # The web game (Soldat Reloaded's client built for the browser, which draws the matches) is not in
@@ -41,5 +41,4 @@ if ls "$ROOT"/site/arena/modules/*.wasm >/dev/null 2>&1; then cp "$ROOT"/site/ar
 else echo "site.sh: no house bots built (tools/ci-build.sh house): only stock, stock-aimbot and starter can play" >&2; fi
 cp -R "$ROOT/site/player" "$OUT/player"
 unzip -q "$ZIP" -d "$OUT/game"
-touch "$OUT/.nojekyll"
 echo "site in $OUT: $(du -sh "$OUT" | cut -f1)"
