@@ -6,8 +6,8 @@ import res "sr:core/resources"
 import "sr:core/utils"
 import lib "sdk:lib"
 
-NAV_PLAN_MAX_LEN :: 88
-NAV_MAX_CKPTS :: 11
+NAV_PLAN_MAX_LEN :: 112
+NAV_MAX_CKPTS :: 14
 
 @(private = "file")
 NAV_MAX_CELLS :: 160_000
@@ -72,6 +72,7 @@ Nav_State :: struct {
 	metrics:       Map_Metrics,
 	dyn_req:       [NAV_DYN_FIELDS]Dyn_Field_Req,
 	sim:           lib.Sim,
+	fast_map:      Fast_Map,
 
 	// Grid geometry
 	initialized:   bool,
@@ -106,10 +107,12 @@ Nav_State :: struct {
 	plans:         [game.MAX_PLAYERS]Soldier_Plan,
 	best_plan_buf: Soldier_Plan,
 	cand_plan_buf: Soldier_Plan,
-	best_snaps:    [NAV_MAX_CKPTS]lib.Sim_Snap,
-	cand_snaps:    [NAV_MAX_CKPTS]lib.Sim_Snap,
-	best_ckpts:    [NAV_MAX_CKPTS]Nav_Ckpt_Meta,
-	cand_ckpts:    [NAV_MAX_CKPTS]Nav_Ckpt_Meta,
+	best_snaps:      [NAV_MAX_CKPTS]lib.Sim_Snap,
+	cand_snaps:      [NAV_MAX_CKPTS]lib.Sim_Snap,
+	best_fast_snaps: [NAV_MAX_CKPTS]Fast_State,
+	cand_fast_snaps: [NAV_MAX_CKPTS]Fast_State,
+	best_ckpts:      [NAV_MAX_CKPTS]Nav_Ckpt_Meta,
+	cand_ckpts:      [NAV_MAX_CKPTS]Nav_Ckpt_Meta,
 }
 
 nav_init :: proc(b: ^Bots) {
@@ -158,6 +161,7 @@ nav_free_tables :: proc(n: ^Nav_State) {
 	}
 	n.heap_len = 0
 	n.initialized = false
+	fast_map_free(&n.fast_map)
 }
 
 @(private = "file")
@@ -948,6 +952,10 @@ nav_new_round :: proc(b: ^Bots, g: ^game.Game) {
 	}
 
 	n.metrics = m
+
+	if lib.instructions_left() > 1_000_000_000 {
+		fast_map_build(&n.fast_map, pm, b.team)
+	}
 }
 
 nav_update_fields :: proc(b: ^Bots, g: ^game.Game, hard_stop_fuel: i64) {

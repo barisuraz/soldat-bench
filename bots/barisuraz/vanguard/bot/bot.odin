@@ -10,7 +10,7 @@ TICK_INCOME :: i64(40_000_000)
 POST_CMD_RESERVE :: i64(6_000_000)
 SOLDIER_FUEL_GUARD :: i64(3_500_000)
 TICK_FIXED_DEBIT :: i64(6_800_000)
-STEP_VIRTUAL_COST :: i64(8_650)
+STEP_VIRTUAL_COST :: i64(2_850)
 SOLDIER_BASE_COST :: i64(900_000)
 
 bots_init :: proc(b: ^Bots, seed: u64) {
@@ -21,7 +21,7 @@ bots_init :: proc(b: ^Bots, seed: u64) {
 	b.budget.virtual_bank = BANK_CAP
 	b.budget.last_tick = 0
 	b.budget.tick_fuel_start = BANK_CAP
-	b.budget.tick_step_pool = 2850
+	b.budget.tick_step_pool = 8400
 	b.budget.high_leverage = false
 	nav_init(b)
 	combat_init(b, seed)
@@ -45,7 +45,7 @@ bots_new_round :: proc(b: ^Bots, g: ^game.Game) {
 	b.budget.virtual_bank = BANK_CAP
 	b.budget.last_tick = g.world.tick
 	b.budget.tick_fuel_start = BANK_CAP
-	b.budget.tick_step_pool = 2850
+	b.budget.tick_step_pool = 8400
 	b.budget.high_leverage = false
 	b.threat = {}
 	nav_new_round(b, g)
@@ -110,7 +110,7 @@ bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string,
 	for i in 0 ..< alive_count {
 		s_id := alive_slots[i]
 		ord := &b.macro.orders[s_id]
-		if ord.hold_ground && ord.step_budget > 380 {
+		if ord.hold_ground && ord.step_budget > 900 {
 			s_pos := g.world.soldiers[s_id].body.pos
 			local_blast := false
 			for hi in i32(0) ..< b.threat.hazard_count {
@@ -121,7 +121,7 @@ bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string,
 				}
 			}
 			if !local_blast {
-				ord.step_budget = 380
+				ord.step_budget = 900
 			}
 		}
 	}
@@ -144,8 +144,8 @@ bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string,
 		if order.step_budget > rem_steps {
 			order.step_budget = rem_steps
 		}
-		if order.step_budget > 2200 {
-			order.step_budget = 2200
+		if order.step_budget > 5800 {
+			order.step_budget = 5800
 		}
 		if order.step_budget < 0 {
 			order.step_budget = 0
@@ -249,20 +249,22 @@ budget_begin_tick :: proc(b: ^Bots, g: ^game.Game) {
 	}
 	b.budget.high_leverage = high_lev
 
-	pool: i32 = 2850
+	pool: i32 = 8400
 	if effective_bank < 35_000_000 {
 		pool = 300
 	} else if effective_bank < 100_000_000 {
 		pool = 800
 	} else if effective_bank < 250_000_000 {
-		pool = 1400
+		pool = 1200
 	} else if effective_bank < 500_000_000 {
-		pool = 2200
+		pool = 2800
+	} else if effective_bank < 700_000_000 {
+		pool = 5200
 	} else if high_lev && effective_bank > 700_000_000 {
-		// Scale smoothly from 3,100 at 700M bank up to 3,650 at 1,900M+ bank
+		// Scale smoothly from 9,200 at 700M bank up to 10,600 at 1,900M+ bank
 		excess := effective_bank - 700_000_000
 		if excess > 1_200_000_000 do excess = 1_200_000_000
-		pool = 3100 + i32((excess * 550) / 1_200_000_000)
+		pool = 9200 + i32((excess * 1400) / 1_200_000_000)
 	}
 	b.budget.tick_step_pool = pool
 }

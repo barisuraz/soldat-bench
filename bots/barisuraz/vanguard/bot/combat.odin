@@ -783,7 +783,8 @@ combat_decide_action :: proc(
 		}
 	}
 
-	if can_shoot_now && lib.instructions_left() > order.hard_stop_fuel + 1_200_000 {
+	semi_cooldown := info.semi_auto && me.arsenal.primary.fire_count > 2
+	if can_shoot_now && !semi_cooldown && lib.instructions_left() > order.hard_stop_fuel + 1_200_000 {
 		best_slot, best_score, best_aim, best_dmg = solve_best_gun_shot(b, g, slot, order, move, buttons)
 	}
 
@@ -837,12 +838,11 @@ combat_decide_action :: proc(
 		return game.Command{buttons = buttons, aim = move.locked_aim if move.aim_lock else default_aim}
 	}
 
-	// 11. Pre-aim toward nearest alive enemy (or respect soft move.aim_lock)
-	if move.aim_lock {
+	// 11. Keep nav_plan's simulated aim on non-firing/non-throwing ticks (body.direction 100% synced!)
+	if move.locked_aim.x != 0 || move.locked_aim.y != 0 {
 		return game.Command{buttons = buttons, aim = move.locked_aim}
 	}
-	pre_aim := pick_pre_aim(b, g, slot, order, move, default_aim)
-	return game.Command{buttons = buttons, aim = pre_aim}
+	return game.Command{buttons = buttons, aim = default_aim}
 }
 
 // -----------------------------------------------------------------------------

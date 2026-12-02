@@ -2,6 +2,7 @@ package bot
 
 import "core:math"
 import "sr:core/game"
+import res "sr:core/resources"
 import "sr:core/utils"
 import lib "sdk:lib"
 
@@ -20,6 +21,8 @@ Nav_Macro :: enum u8 {
 	Backflip_Right,
 	Skim_Backflip_Left,
 	Skim_Backflip_Right,
+	Jet_Backflip_Left,
+	Jet_Backflip_Right,
 	Backflip_Delay_Left,
 	Backflip_Delay_Right,
 	Backflip_Delay16_Left,
@@ -217,9 +220,13 @@ field_descent_dir :: proc(b: ^Bots, field_idx: i32, pos: Vec2, goal_pos: Vec2, c
 }
 
 @(private = "file")
-check_goal_arrived :: proc(
+check_goal_arrived :: #force_inline proc(
 	g: ^game.Game,
-	s: ^game.Soldier,
+	body: ^game.Body,
+	legs: res.Animation_State,
+	body_anim: res.Animation_State,
+	stance: game.Stance,
+	cease_fire: i32,
 	order: ^Tactical_Order,
 	ours: lib.Flag_View,
 	score_cap_check: bool,
@@ -228,23 +235,44 @@ check_goal_arrived :: proc(
 	t1: i32,
 ) -> bool {
 	if score_cap_check {
-		if utils.length(s.body.pos - ours.pos) < 38.0 {
-			joints := game.soldier_pose(g.resources.animations, s, s.body.pos)
-			return utils.length(joints[7] - ours.pos) < 26.0
+		if utils.length(body.pos - ours.pos) < 38.0 {
+			anims := g.resources.animations
+			dir := f32(body.direction)
+			l_frame := res.animation_frame(&anims[legs.id], legs.frame)
+			b_frame := res.animation_frame(&anims[body_anim.id], body_anim.frame)
+			body_y: f32
+			switch stance {
+			case .Stand:
+				body_y = 8
+			case .Crouch:
+				body_y = 9
+			case .Prone:
+				body_y = 9
+				if body_anim.id == .Prone do body_y = -2 if body_anim.frame > 9 else 14 - f32(body_anim.frame)
+				if body_anim.id == .Prone_Move do body_y = 0
+			}
+			if body_anim.id == .Get_Up do body_y = 8 if body_anim.frame > 18 else 4
+			hip_y := body.pos.y + l_frame[5].y
+			j7 := Vec2{body.pos.x + dir * b_frame[7].x, hip_y + body_y + b_frame[7].y}
+			return utils.length(j7 - ours.pos) < 26.0
 		}
 		return false
 	}
-	if need_flag_touch && s.vitals.cease_fire > 0 {
+	if need_flag_touch && cease_fire > 0 {
 		return false
 	}
 	gt := order.goal_pos + order.goal_vel * f32(min(t1, i32(24)))
-	return utils.length(s.body.pos - gt) <= goal_touch_rad
+	return utils.length(body.pos - gt) <= goal_touch_rad
 }
 
 @(private = "file")
 macro_command :: proc(
 	macro: Nav_Macro,
-	s: ^game.Soldier,
+	body: ^game.Body,
+	legs: res.Animation_State,
+	prev_aim: Vec2,
+	parachuting: bool,
+	cease_fire: i32,
 	local_t: i32,
 	world_dt: i32,
 	world_tick: u32,
@@ -259,23 +287,23 @@ macro_command :: proc(
 	aim_lock: bool,
 	aim_lock_strict: bool,
 ) {
-	pos := s.body.pos
-	aim = s.controls.aim
+	pos := body.pos
+	aim = prev_aim
 	if aim.x == 0 && aim.y == 0 {
-		aim = pos + {f32(s.body.direction) * 200.0, 0}
+		aim = pos + {f32(body.direction) * 200.0, 0}
 	}
 
 	combat_pin := hint != nil && hint.active && hint.combat_aim_active && world_dt < 16
 
 	// Parachute instant-cut for all movement macros (parachute.odin:53 cuts on .Jet when cease_fire < 60)
-	if s.carrying.parachuting && macro != .Idle_Stand && macro != .Crouch_Hold {
+	if parachuting && macro != .Idle_Stand && macro != .Crouch_Hold {
 		dx := order.goal_pos.x - pos.x
 		if dx < -4.0 {
 			buttons += {.Left}
 		} else if dx > 4.0 {
 			buttons += {.Right}
 		}
-		if s.vitals.cease_fire < 60 && !s.body.on_ground {
+		if cease_fire < 60 && !body.on_ground {
 			buttons += {.Jet}
 		}
 		if combat_pin {
@@ -290,11 +318,9 @@ macro_command :: proc(
 	#partial switch macro {
 	case .Pilot_Backflip:
 		if cached_dir.y > 0.65 && abs(cached_dir.x) < 0.48 {
-			if cached_dir.x > 0.18 {
-				buttons = {.Right}
-			} else if cached_dir.x < -0.18 {
-				buttons = {.Left}
-			}
+			// Hold goal-ward .Left/.Right before drop landings (never {} into .Fall {0,0} wipe!)
+			go_right := cached_dir.x > 0.05 || (abs(cached_dir.x) <= 0.05 && order.goal_pos.x >= pos.x)
+			buttons = {.Right} if go_right else {.Left}
 			handled_pilot = true
 		} else if cached_dir.y < -0.30 {
 			eff_macro = .Jump_Jet_Right if cached_dir.x >= 0 else .Jump_Jet_Left
@@ -303,11 +329,8 @@ macro_command :: proc(
 		}
 	case .Pilot_Skim:
 		if cached_dir.y > 0.65 && abs(cached_dir.x) < 0.48 {
-			if cached_dir.x > 0.18 {
-				buttons = {.Right}
-			} else if cached_dir.x < -0.18 {
-				buttons = {.Left}
-			}
+			go_right := cached_dir.x > 0.05 || (abs(cached_dir.x) <= 0.05 && order.goal_pos.x >= pos.x)
+			buttons = {.Right} if go_right else {.Left}
 			handled_pilot = true
 		} else if cached_dir.y < -0.35 {
 			eff_macro = .Jump_Jet_Right if cached_dir.x >= 0 else .Jump_Jet_Left
@@ -316,11 +339,8 @@ macro_command :: proc(
 		}
 	case .Pilot_BHop:
 		if cached_dir.y > 0.65 && abs(cached_dir.x) < 0.48 {
-			if cached_dir.x > 0.18 {
-				buttons = {.Right}
-			} else if cached_dir.x < -0.18 {
-				buttons = {.Left}
-			}
+			go_right := cached_dir.x > 0.05 || (abs(cached_dir.x) <= 0.05 && order.goal_pos.x >= pos.x)
+			buttons = {.Right} if go_right else {.Left}
 			handled_pilot = true
 		} else if cached_dir.y < -0.30 {
 			eff_macro = .Jump_Jet_Right if cached_dir.x >= 0 else .Jump_Jet_Left
@@ -341,10 +361,11 @@ macro_command :: proc(
 		}
 	case .Pilot_Run_Drop:
 		if cached_dir.y > 0.60 && abs(cached_dir.x) < 0.55 {
-			buttons = {}
+			go_right := cached_dir.x > 0.05 || (abs(cached_dir.x) <= 0.05 && order.goal_pos.x >= pos.x)
+			buttons = {.Right} if go_right else {.Left}
 		} else {
 			buttons = {.Right} if cached_dir.x >= 0 else {.Left}
-			if cached_dir.y < -0.55 && s.body.jet_fuel > 0 {
+			if cached_dir.y < -0.55 && body.jet_fuel > 0 {
 				buttons += {.Jet}
 			}
 		}
@@ -366,33 +387,39 @@ macro_command :: proc(
 		case .Run_Right:
 			buttons = {.Right}
 		case .BHop_Left:
-			if s.body.on_ground || (s.pose.legs.id == .Jump_Side && s.pose.legs.frame <= 11) {
+			if body.on_ground || (legs.id == .Jump_Side && legs.frame < 11) {
 				buttons = {.Left, .Jump}
 			} else {
 				buttons = {.Left}
 			}
 		case .BHop_Right:
-			if s.body.on_ground || (s.pose.legs.id == .Jump_Side && s.pose.legs.frame <= 11) {
+			if body.on_ground || (legs.id == .Jump_Side && legs.frame < 11) {
 				buttons = {.Right, .Jump}
 			} else {
 				buttons = {.Right}
 			}
 		case .Backflip_Left:
-			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 11 {
+			// Pre-flipped 431.7 px/s backflip: flip aim backward at frame 10 (cutoff-1), trigger Roll_Back at frame >= 11 with single-key {.Left, .Jet}
+			if legs.id == .Jump_Side && legs.frame < 10 {
 				buttons = {.Left, .Jump}
 				aim = pos + {-200.0, 0}
-			} else if s.pose.legs.id == .Jump_Side {
-				buttons = {.Left, .Right, .Jet}
+			} else if legs.id == .Jump_Side && legs.frame == 10 {
+				buttons = {.Left, .Jump}
 				aim = pos + {200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.pose.legs.id == .Roll_Back {
+			} else if legs.id == .Jump_Side {
+				buttons = {.Left, .Jet} if body.direction == 1 else {.Left, .Right, .Jet}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
 				// Pure directional hold during Roll_Back (never press .Jump — avoids 0.8^5 = 0.327x brake!)
 				buttons = {.Left}
 				aim = pos + {200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.body.on_ground {
+			} else if body.on_ground {
 				buttons = {.Left, .Jump}
 				aim = pos + {-200.0, 0}
 			} else {
@@ -400,76 +427,148 @@ macro_command :: proc(
 				buttons = {.Left}
 			}
 		case .Backflip_Right:
-			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 11 {
+			if legs.id == .Jump_Side && legs.frame < 10 {
 				buttons = {.Right, .Jump}
 				aim = pos + {200.0, 0}
-			} else if s.pose.legs.id == .Jump_Side {
-				buttons = {.Left, .Right, .Jet}
+			} else if legs.id == .Jump_Side && legs.frame == 10 {
+				buttons = {.Right, .Jump}
 				aim = pos + {-200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.pose.legs.id == .Roll_Back {
+			} else if legs.id == .Jump_Side {
+				buttons = {.Right, .Jet} if body.direction == -1 else {.Left, .Right, .Jet}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
 				buttons = {.Right}
 				aim = pos + {-200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.body.on_ground {
+			} else if body.on_ground {
 				buttons = {.Right, .Jump}
 				aim = pos + {200.0, 0}
 			} else {
 				buttons = {.Right}
 			}
 		case .Skim_Backflip_Left:
-			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 6 {
+			// Low-ceiling skim backflip: cutoff frame < 9 (pre-flip at frame 8 -> 378-424 px/s, avoids 204 px/s ground-roll trap!)
+			if legs.id == .Jump_Side && legs.frame < 8 {
 				buttons = {.Left, .Jump}
 				aim = pos + {-200.0, 0}
-			} else if s.pose.legs.id == .Jump_Side {
-				buttons = {.Left, .Right, .Jet}
+			} else if legs.id == .Jump_Side && legs.frame == 8 {
+				buttons = {.Left, .Jump}
 				aim = pos + {200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.pose.legs.id == .Roll_Back {
+			} else if legs.id == .Jump_Side {
+				buttons = {.Left, .Jet} if body.direction == 1 else {.Left, .Right, .Jet}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
 				buttons = {.Left}
 				aim = pos + {200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.body.on_ground {
+			} else if body.on_ground {
 				buttons = {.Left, .Jump}
 				aim = pos + {-200.0, 0}
 			} else {
 				buttons = {.Left}
 			}
 		case .Skim_Backflip_Right:
-			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 6 {
+			if legs.id == .Jump_Side && legs.frame < 8 {
 				buttons = {.Right, .Jump}
 				aim = pos + {200.0, 0}
-			} else if s.pose.legs.id == .Jump_Side {
-				buttons = {.Left, .Right, .Jet}
+			} else if legs.id == .Jump_Side && legs.frame == 8 {
+				buttons = {.Right, .Jump}
 				aim = pos + {-200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.pose.legs.id == .Roll_Back {
+			} else if legs.id == .Jump_Side {
+				buttons = {.Right, .Jet} if body.direction == -1 else {.Left, .Right, .Jet}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
 				buttons = {.Right}
 				aim = pos + {-200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.body.on_ground {
+			} else if body.on_ground {
+				buttons = {.Right, .Jump}
+				aim = pos + {200.0, 0}
+			} else {
+				buttons = {.Right}
+			}
+		case .Jet_Backflip_Left:
+			// Super-glide: pre-flipped Roll_Back + .Jet (full jet lift + 2x FLY_SPEED thrust, skips .Fall switch!)
+			if legs.id == .Jump_Side && legs.frame < 10 {
+				buttons = {.Left, .Jump}
+				aim = pos + {-200.0, 0}
+			} else if legs.id == .Jump_Side && legs.frame == 10 {
+				buttons = {.Left, .Jump}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Jump_Side {
+				buttons = {.Left, .Jet} if body.direction == 1 else {.Left, .Right, .Jet}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
+				buttons = {.Left, .Jet} if body.jet_fuel > 0 else {.Left}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if body.on_ground {
+				buttons = {.Left, .Jump}
+				aim = pos + {-200.0, 0}
+			} else {
+				buttons = {.Left}
+			}
+		case .Jet_Backflip_Right:
+			if legs.id == .Jump_Side && legs.frame < 10 {
+				buttons = {.Right, .Jump}
+				aim = pos + {200.0, 0}
+			} else if legs.id == .Jump_Side && legs.frame == 10 {
+				buttons = {.Right, .Jump}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Jump_Side {
+				buttons = {.Right, .Jet} if body.direction == -1 else {.Left, .Right, .Jet}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
+				buttons = {.Right, .Jet} if body.jet_fuel > 0 else {.Right}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if body.on_ground {
 				buttons = {.Right, .Jump}
 				aim = pos + {200.0, 0}
 			} else {
 				buttons = {.Right}
 			}
 		case .Roll_Vault_Left:
-			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 11 {
+			if legs.id == .Jump_Side && legs.frame < 10 {
 				buttons = {.Left, .Jump}
 				aim = pos + {-200.0, 0}
-			} else if s.pose.legs.id == .Jump_Side {
-				buttons = {.Left, .Right, .Jet}
+			} else if legs.id == .Jump_Side && legs.frame == 10 {
+				buttons = {.Left, .Jump}
 				aim = pos + {200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.pose.legs.id == .Roll_Back {
-				if s.pose.legs.frame >= 2 && s.pose.legs.frame <= 7 {
+			} else if legs.id == .Jump_Side {
+				buttons = {.Left, .Jet} if body.direction == 1 else {.Left, .Right, .Jet}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
+				if legs.frame >= 2 && legs.frame <= 7 {
 					buttons = {.Left, .Jump}
 				} else {
 					buttons = {.Left}
@@ -477,23 +576,28 @@ macro_command :: proc(
 				aim = pos + {200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.body.on_ground {
+			} else if body.on_ground {
 				buttons = {.Left, .Jump}
 				aim = pos + {-200.0, 0}
 			} else {
 				buttons = {.Left}
 			}
 		case .Roll_Vault_Right:
-			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 11 {
+			if legs.id == .Jump_Side && legs.frame < 10 {
 				buttons = {.Right, .Jump}
 				aim = pos + {200.0, 0}
-			} else if s.pose.legs.id == .Jump_Side {
-				buttons = {.Left, .Right, .Jet}
+			} else if legs.id == .Jump_Side && legs.frame == 10 {
+				buttons = {.Right, .Jump}
 				aim = pos + {-200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.pose.legs.id == .Roll_Back {
-				if s.pose.legs.frame >= 2 && s.pose.legs.frame <= 7 {
+			} else if legs.id == .Jump_Side {
+				buttons = {.Right, .Jet} if body.direction == -1 else {.Left, .Right, .Jet}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if legs.id == .Roll_Back {
+				if legs.frame >= 2 && legs.frame <= 7 {
 					buttons = {.Right, .Jump}
 				} else {
 					buttons = {.Right}
@@ -501,79 +605,79 @@ macro_command :: proc(
 				aim = pos + {-200.0, 0}
 				aim_lock = true
 				aim_lock_strict = true
-			} else if s.body.on_ground {
+			} else if body.on_ground {
 				buttons = {.Right, .Jump}
 				aim = pos + {200.0, 0}
 			} else {
 				buttons = {.Right}
 			}
 		case .Vault_Jump_Left:
-			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+			if body.on_ground || (legs.id == .Jump && legs.frame <= 14) {
 				buttons = {.Jump}
 			} else {
 				buttons = {.Left}
 			}
 		case .Vault_Jump_Right:
-			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+			if body.on_ground || (legs.id == .Jump && legs.frame <= 14) {
 				buttons = {.Jump}
 			} else {
 				buttons = {.Right}
 			}
 		case .Power_Climb_Left:
-			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+			if body.on_ground || (legs.id == .Jump && legs.frame <= 14) {
 				buttons = {.Jump}
-			} else if s.body.jet_fuel > 0 {
+			} else if body.jet_fuel > 0 {
 				buttons = {.Left, .Jet}
 			} else {
 				buttons = {.Left}
 			}
 		case .Power_Climb_Right:
-			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+			if body.on_ground || (legs.id == .Jump && legs.frame <= 14) {
 				buttons = {.Jump}
-			} else if s.body.jet_fuel > 0 {
+			} else if body.jet_fuel > 0 {
 				buttons = {.Right, .Jet}
 			} else {
 				buttons = {.Right}
 			}
 		case .Jump_Jet_Left:
-			if s.body.on_ground || (s.pose.legs.id == .Jump_Side && s.pose.legs.frame <= 11) {
+			if body.on_ground || (legs.id == .Jump_Side && legs.frame < 11) {
 				buttons = {.Left, .Jump}
-			} else if s.body.jet_fuel > 0 {
+			} else if body.jet_fuel > 0 {
 				buttons = {.Left, .Jet}
 			} else {
 				buttons = {.Left}
 			}
 		case .Jump_Jet_Right:
-			if s.body.on_ground || (s.pose.legs.id == .Jump_Side && s.pose.legs.frame <= 11) {
+			if body.on_ground || (legs.id == .Jump_Side && legs.frame < 11) {
 				buttons = {.Right, .Jump}
-			} else if s.body.jet_fuel > 0 {
+			} else if body.jet_fuel > 0 {
 				buttons = {.Right, .Jet}
 			} else {
 				buttons = {.Right}
 			}
 		case .Hover_Jet_Left:
-			if s.body.on_ground {
+			if body.on_ground {
 				buttons = {.Left, .Jump}
-			} else if ((local_t / 5) & 1) == 0 && s.body.jet_fuel > 8 {
+			} else if ((local_t / 5) & 1) == 0 && body.jet_fuel > 8 {
 				buttons = {.Left, .Jet}
 			} else {
 				buttons = {.Left}
 			}
 		case .Hover_Jet_Right:
-			if s.body.on_ground {
+			if body.on_ground {
 				buttons = {.Right, .Jump}
-			} else if ((local_t / 5) & 1) == 0 && s.body.jet_fuel > 8 {
+			} else if ((local_t / 5) & 1) == 0 && body.jet_fuel > 8 {
 				buttons = {.Right, .Jet}
 			} else {
 				buttons = {.Right}
 			}
 		case .Jet_Left:
-			buttons = {.Left, .Jet} if s.body.jet_fuel > 0 else {.Left}
+			buttons = {.Left, .Jet} if body.jet_fuel > 0 else {.Left}
 		case .Jet_Right:
-			buttons = {.Right, .Jet} if s.body.jet_fuel > 0 else {.Right}
+			buttons = {.Right, .Jet} if body.jet_fuel > 0 else {.Right}
 		case .Jet_Burst_Up:
 			dx := order.goal_pos.x - pos.x
-			if local_t < 10 && s.body.jet_fuel > 0 {
+			if local_t < 10 && body.jet_fuel > 0 {
 				if dx < -10.0 do buttons += {.Left}
 				if dx > 10.0 do buttons += {.Right}
 				buttons += {.Jet}
@@ -587,9 +691,9 @@ macro_command :: proc(
 			} else if dx > 8.0 {
 				buttons += {.Right}
 			}
-			if s.body.on_ground {
+			if body.on_ground {
 				buttons += {.Jump}
-			} else if (world_tick & 1) == 1 && s.body.jet_fuel > 0 {
+			} else if (world_tick & 1) == 1 && body.jet_fuel > 0 {
 				buttons += {.Jet}
 			}
 		case .Crouch_Roll_Left:
@@ -605,8 +709,8 @@ macro_command :: proc(
 			dy := order.goal_pos.y - pos.y
 			rad := max(order.goal_radius, 3.0)
 			if abs(dx) > 2.2 {
-				moving_toward := dx * s.body.velocity.x > 0
-				will_overshoot := moving_toward && abs(s.body.velocity.x) * 4.5 > abs(dx)
+				moving_toward := dx * body.velocity.x > 0
+				will_overshoot := moving_toward && abs(body.velocity.x) * 4.5 > abs(dx)
 				if !will_overshoot {
 					if dx < 0 {
 						buttons += {.Left}
@@ -615,9 +719,9 @@ macro_command :: proc(
 					}
 				}
 			}
-			if dy < -18.0 && s.body.on_ground {
+			if dy < -18.0 && body.on_ground {
 				buttons += {.Jump}
-			} else if dy < -28.0 && s.body.jet_fuel > 0 {
+			} else if dy < -28.0 && body.jet_fuel > 0 {
 				buttons += {.Jet}
 			}
 			if abs(dx) <= rad + 1.5 && abs(dy) <= 18.0 && (order.prefer_crouch || order.hold_ground) {
@@ -630,15 +734,15 @@ macro_command :: proc(
 				} else {
 					buttons += {.Left}
 				}
-				if s.body.on_ground {
+				if body.on_ground {
 					buttons += {.Jump}
-				} else if s.body.jet_fuel > 6 && pos.y >= hazard_pos.y - 24.0 {
+				} else if body.jet_fuel > 6 && pos.y >= hazard_pos.y - 24.0 {
 					buttons += {.Jet}
 				}
 			} else {
-				if s.body.on_ground {
+				if body.on_ground {
 					buttons = {.Jump}
-				} else if s.body.jet_fuel > 0 {
+				} else if body.jet_fuel > 0 {
 					buttons = {.Jet}
 				}
 			}
@@ -650,16 +754,16 @@ macro_command :: proc(
 					buttons += {.Left}
 				}
 			}
-			if s.body.on_ground {
+			// Never send .Jump + .Jet together on ground (causes .Fall {0,0} ground paralysis!)
+			if body.on_ground {
 				buttons += {.Jump}
-			}
-			if s.body.jet_fuel > 0 {
+			} else if body.jet_fuel > 0 {
 				buttons += {.Jet}
 			}
 		}
 	}
 
-	// Never overwrite aim_lock_strict (preserves 388 px/s Roll_Back trigger & flight!)
+	// Never overwrite aim_lock_strict (preserves 431.7 px/s Roll_Back pre-flip, trigger & flight!)
 	if combat_pin && !aim_lock_strict {
 		aim = hint.combat_aim
 		aim_lock = false
@@ -741,7 +845,9 @@ eval_terminal :: proc(
 	b: ^Bots,
 	g: ^game.Game,
 	slot: game.Soldier_Id,
-	s: ^game.Soldier,
+	body: ^game.Body,
+	legs: res.Animation_State,
+	stance: game.Stance,
 	order: ^Tactical_Order,
 	hint: ^Position_Hint,
 	hurt: f32,
@@ -753,8 +859,9 @@ eval_terminal :: proc(
 	own_base: Vec2,
 	base_esc_ticks: f32,
 	dead_after_grab: bool,
+	ours_home: bool,
 ) -> f32 {
-	end_pos := s.body.pos
+	end_pos := body.pos
 	hurt_mult := f32(45.0) if order.carrying_flag else f32(28.0)
 	score := hazard_cost + hurt_mult * hurt
 
@@ -772,7 +879,7 @@ eval_terminal :: proc(
 			}
 			escape_delta := clamp(base_esc_ticks - esc_ticks, -120.0, 180.0)
 			esc_dir := field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, end_pos, own_base, true)
-			esc_vel := clamp(s.body.velocity.x * esc_dir.x + s.body.velocity.y * esc_dir.y, -4.0, 8.0)
+			esc_vel := clamp(body.velocity.x * esc_dir.x + body.velocity.y * esc_dir.y, -4.0, 8.0)
 			score += order.urgency * (f32(touch_tick) - 120.0 - escape_delta) - 1.50 * esc_vel
 		}
 	} else if touched_goal && !order.hold_ground {
@@ -794,12 +901,12 @@ eval_terminal :: proc(
 
 		// Jet-fuel reserve penalty for upcoming vertical climbs along the path
 		req_fuel := nav_climb_px(b, order.field_idx, end_pos) * (1.0 / 2.75)
-		if req_fuel > f32(s.body.jet_fuel) {
-			score += order.urgency * (req_fuel - f32(s.body.jet_fuel)) * 1.5
+		if req_fuel > f32(body.jet_fuel) {
+			score += order.urgency * (req_fuel - f32(body.jet_fuel)) * 1.5
 		}
 
 		dir_to_goal := field_descent_dir(b, order.field_idx, end_pos, goal_end, order.carrying_flag)
-		vel_proj := clamp(s.body.velocity.x * dir_to_goal.x + s.body.velocity.y * dir_to_goal.y, -4.0, 8.0)
+		vel_proj := clamp(body.velocity.x * dir_to_goal.x + body.velocity.y * dir_to_goal.y, -4.0, 8.0)
 
 		score += order.urgency * (f32(horizon) + rem_ticks) - 1.35 * vel_proj
 	}
@@ -822,19 +929,19 @@ eval_terminal :: proc(
 		}
 	}
 
-	if order.safety_weight > 0.01 {
+	// Zero out terminal sightline threat when Carrier has own flag home so Carriers sprint home at full 431 px/s!
+	if order.safety_weight > 0.01 && !(order.carrying_flag && ours_home) {
 		score += eval_sightline_threat(b, g, end_pos, order.safety_weight)
 	}
 
 	// Position_Hint integration (want_cover & crouch_duel ONLY when hold_ground so runners never stall!)
 	if hint != nil && hint.active {
 		if hint.must_ground_crouch {
-			grounded := s.body.on_ground || s.body.on_ground_permanent
-			legs := s.pose.legs
+			grounded := body.on_ground || body.on_ground_permanent
 			law_ready := grounded && ((legs.id == .Crouch && legs.frame > 13) || legs.id == .Crouch_Run || legs.id == .Crouch_Run_Back)
 			if law_ready {
 				score -= 35.0
-			} else if grounded && (legs.id == .Crouch || s.controls.stance == .Crouch) {
+			} else if grounded && (legs.id == .Crouch || stance == .Crouch) {
 				score -= 18.0
 			}
 		}
@@ -845,7 +952,7 @@ eval_terminal :: proc(
 				}
 			}
 			if hint.crouch_duel {
-				if s.body.on_ground && s.controls.stance == .Crouch {
+				if body.on_ground && stance == .Crouch {
 					score -= 8.0
 				}
 			}
@@ -856,12 +963,12 @@ eval_terminal :: proc(
 		}
 	}
 
-	if order.prefer_crouch && s.body.on_ground && s.controls.stance == .Crouch {
+	if order.prefer_crouch && body.on_ground && stance == .Crouch {
 		score -= 4.0
 	}
 
 	// Mild jet-fuel conservation tie-breaker
-	score -= 0.02 * f32(s.body.jet_fuel)
+	score -= 0.02 * f32(body.jet_fuel)
 
 	return score
 }
@@ -869,6 +976,7 @@ eval_terminal :: proc(
 @(private = "file")
 save_best_candidate :: proc(
 	n: ^Nav_State,
+	use_fast: bool,
 	cand_len: i32,
 	num_ckpts: i32,
 	best_score: ^f32,
@@ -883,9 +991,16 @@ save_best_candidate :: proc(
 		best_hurt^ = cand_hurt
 		n.best_plan_buf = n.cand_plan_buf
 		n.best_plan_buf.len = cand_len
-		for c in i32(0) ..< num_ckpts {
-			n.best_snaps[c] = n.cand_snaps[c]
-			n.best_ckpts[c] = n.cand_ckpts[c]
+		if use_fast {
+			for c in i32(0) ..< num_ckpts {
+				n.best_fast_snaps[c] = n.cand_fast_snaps[c]
+				n.best_ckpts[c] = n.cand_ckpts[c]
+			}
+		} else {
+			for c in i32(0) ..< num_ckpts {
+				n.best_snaps[c] = n.cand_snaps[c]
+				n.best_ckpts[c] = n.cand_ckpts[c]
+			}
 		}
 	}
 }
@@ -898,9 +1013,14 @@ nav_plan_move :: proc(
 	hint: ^Position_Hint,
 ) -> Move_Plan {
 	me := &g.world.soldiers[slot]
+	init_aim := me.controls.aim
+	if init_aim.x == 0 && init_aim.y == 0 {
+		init_aim = me.body.pos + {f32(me.body.direction) * 200.0, 0}
+	}
 	plan := Move_Plan {
-		next_pos = me.body.pos + me.body.velocity,
-		next_vel = me.body.velocity,
+		locked_aim = init_aim,
+		next_pos   = me.body.pos + me.body.velocity,
+		next_vel   = me.body.velocity,
 	}
 
 	if !me.active || me.vitals.dead || order.step_budget <= 0 {
@@ -912,7 +1032,10 @@ nav_plan_move :: proc(
 
 	n := &b.nav
 	sim := &n.sim
+	fm := &n.fast_map
+	anims := g.resources.animations
 	p := &n.plans[slot]
+	use_fast := fm.built && fast_sim_can_use(me)
 
 	combat_active := hint != nil && hint.active && hint.combat_aim_active
 	need_crouch_law := hint != nil && hint.active && hint.must_ground_crouch
@@ -927,25 +1050,31 @@ nav_plan_move :: proc(
 	is_stuck := p.stuck_ticks >= 14
 
 	// -------------------------------------------------------------------------
-	// Continuous Per-Tick Receding-Horizon Trajectory Optimizer (H = 80 / 64 / 40)
+	// Continuous Per-Tick Receding-Horizon Trajectory Optimizer (H = 104 / 72 / 48)
 	// -------------------------------------------------------------------------
 	prev_rem := p.len - p.age
 	prev_ok := p.life == me.vitals.life && p.field_idx == order.field_idx && prev_rem >= 1
 	pos_err := utils.length(me.body.pos - p.exp_pos[p.age]) if (prev_ok && p.age >= 0 && p.age < NAV_PLAN_MAX_LEN) else f32(999.0)
 	goal_shift := utils.length(order.goal_pos - p.goal_pos) if prev_ok else f32(999.0)
 
-	horizon := i32(80)
-	if order.step_budget < 420 {
-		horizon = 40
-	} else if order.step_budget < 680 {
-		horizon = 64
+	horizon := i32(48)
+	if order.step_budget >= 1100 {
+		horizon = 104
+	} else if order.step_budget >= 600 {
+		horizon = 72
 	}
 	if horizon > NAV_PLAN_MAX_LEN do horizon = NAV_PLAN_MAX_LEN
 	num_ckpts := min((horizon + 7) / 8, i32(NAV_MAX_CKPTS))
 
-	lib.sim_load(sim, &g.world, slot)
+	root_fs: Fast_State
+	fs: Fast_State
 	root_snap: lib.Sim_Snap
-	lib.sim_save(sim, slot, &root_snap)
+	if use_fast {
+		fast_state_load(&root_fs, &g.world, slot)
+	} else {
+		lib.sim_load(sim, &g.world, slot)
+		lib.sim_save(sim, slot, &root_snap)
+	}
 
 	ours := lib.flag_of(&g.world, b.team)
 	own_base := lib.base_of(g, b.team)
@@ -977,7 +1106,11 @@ nav_plan_move :: proc(
 	if prev_ok &&
 	   steps_spent + horizon <= order.step_budget &&
 	   (order.hard_stop_fuel <= 0 || lib.instructions_left() > order.hard_stop_fuel) {
-		lib.sim_restore(sim, slot, &root_snap)
+		if use_fast {
+			fs = root_fs
+		} else {
+			lib.sim_restore(sim, slot, &root_snap)
+		}
 		dead_or_lost := false
 		dead_after_grab := false
 		h_cost := f32(0.0)
@@ -990,13 +1123,38 @@ nav_plan_move :: proc(
 			if (t & 7) == 0 {
 				ck := t >> 3
 				if ck < num_ckpts {
-					lib.sim_save(sim, slot, &n.cand_snaps[ck])
+					if use_fast {
+						n.cand_fast_snaps[ck] = fs
+					} else {
+						lib.sim_save(sim, slot, &n.cand_snaps[ck])
+					}
 					n.cand_ckpts[ck] = {hazard_cost = h_cost, touched_goal = touched, touch_tick = t_touch}
 				}
 			}
 
-			s := &sim.world.soldiers[slot]
-			n.cand_plan_buf.exp_pos[t] = s.body.pos
+			cur_body: ^game.Body
+			cur_legs: res.Animation_State
+			cur_aim: Vec2
+			cur_para: bool
+			cur_cf: i32
+			cur_tick: u32
+			if use_fast {
+				cur_body = &fs.body
+				cur_legs = fs.legs
+				cur_aim = fs.aim
+				cur_para = false
+				cur_cf = fs.cease_fire
+				cur_tick = fs.tick
+			} else {
+				s := &sim.world.soldiers[slot]
+				cur_body = &s.body
+				cur_legs = s.pose.legs
+				cur_aim = s.controls.aim
+				cur_para = s.carrying.parachuting
+				cur_cf = s.vitals.cease_fire
+				cur_tick = sim.world.tick
+			}
+			n.cand_plan_buf.exp_pos[t] = cur_body.pos
 
 			btns: game.Buttons
 			aim: Vec2
@@ -1004,9 +1162,9 @@ nav_plan_move :: proc(
 
 			if touched && grab_escape {
 				if (t & 3) == 0 || t == t_touch {
-					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s.body.pos, own_base, true)
+					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, cur_body.pos, own_base, true)
 				}
-				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, s, t - t_touch, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, cur_body, cur_legs, cur_aim, cur_para, cur_cf, t - t_touch, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			} else if t < prev_rem {
 				src := p.age + t
 				btns = p.btns[src]
@@ -1019,9 +1177,9 @@ nav_plan_move :: proc(
 				}
 			} else {
 				if (t & 3) == 0 || t == prev_rem {
-					cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
+					cached_dir = field_descent_dir(b, order.field_idx, cur_body.pos, order.goal_pos, order.carrying_flag)
 				}
-				btns, aim, a_lock, a_strict = macro_command(pilot_cont, s, t - prev_rem, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				btns, aim, a_lock, a_strict = macro_command(pilot_cont, cur_body, cur_legs, cur_aim, cur_para, cur_cf, t - prev_rem, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			}
 
 			n.cand_plan_buf.btns[t] = btns
@@ -1029,20 +1187,43 @@ nav_plan_move :: proc(
 			n.cand_plan_buf.aim_locks[t] = a_lock
 			n.cand_plan_buf.aim_stricts[t] = a_strict
 
-			cmd := game.Command {
-				sequence = s.controls.sequence + 1,
-				buttons  = btns,
-				aim      = aim,
+			post_body: ^game.Body
+			post_legs: res.Animation_State
+			post_body_anim: res.Animation_State
+			post_stance: game.Stance
+			post_cf: i32
+			died_or_lost: bool
+			if use_fast {
+				fast_sim_step(fm, anims, &fs, btns, aim)
+				post_body = &fs.body
+				post_legs = fs.legs
+				post_body_anim = fs.body_anim
+				post_stance = fs.stance
+				post_cf = fs.cease_fire
+				died_or_lost = fs.died || fs.lost
+			} else {
+				s := &sim.world.soldiers[slot]
+				cmd := game.Command {
+					sequence = s.controls.sequence + 1,
+					buttons  = btns,
+					aim      = aim,
+				}
+				lib.sim_step(sim, &g.resources, slot, cmd)
+				s_after := &sim.world.soldiers[slot]
+				post_body = &s_after.body
+				post_legs = s_after.pose.legs
+				post_body_anim = s_after.pose.body
+				post_stance = s_after.controls.stance
+				post_cf = s_after.vitals.cease_fire
+				died_or_lost = sim.died || sim.lost
 			}
-			lib.sim_step(sim, &g.resources, slot, cmd)
 			steps_spent += 1
 
-			s_after := &sim.world.soldiers[slot]
 			if t == 0 {
-				n.cand_plan_buf.tick0_pos = s_after.body.pos
-				n.cand_plan_buf.tick0_vel = s_after.body.velocity
+				n.cand_plan_buf.tick0_pos = post_body.pos
+				n.cand_plan_buf.tick0_vel = post_body.velocity
 			}
-			if sim.died || sim.lost {
+			if died_or_lost {
 				if touched && grab_escape {
 					dead_after_grab = true
 					for fill in t + 1 ..< horizon {
@@ -1050,7 +1231,7 @@ nav_plan_move :: proc(
 						n.cand_plan_buf.aims[fill] = aim
 						n.cand_plan_buf.aim_locks[fill] = false
 						n.cand_plan_buf.aim_stricts[fill] = false
-						n.cand_plan_buf.exp_pos[fill] = s_after.body.pos
+						n.cand_plan_buf.exp_pos[fill] = post_body.pos
 					}
 					for c_rem in (t >> 3) + 1 ..< num_ckpts {
 						n.cand_ckpts[c_rem].hazard_cost = 1e6
@@ -1060,12 +1241,16 @@ nav_plan_move :: proc(
 				}
 				break
 			}
-			h_cost += eval_tick_hazards(b, s_after.body.pos, s_after.controls.stance, t + 1, hint)
-			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
+			h_cost += eval_tick_hazards(b, post_body.pos, post_stance, t + 1, hint)
+			if !touched && check_goal_arrived(g, post_body, post_legs, post_body_anim, post_stance, post_cf, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
 				if grab_escape {
-					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s_after.body.pos, own_base, true)
+					if use_fast {
+						fs.carrying_flag = true
+						fs.is_flag_thing = true
+					}
+					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, post_body.pos, own_base, true)
 				} else if !order.hold_ground {
 					cand_len = t + 1
 					for fill in t + 1 ..< horizon {
@@ -1073,7 +1258,7 @@ nav_plan_move :: proc(
 						n.cand_plan_buf.aims[fill] = aim
 						n.cand_plan_buf.aim_locks[fill] = false
 						n.cand_plan_buf.aim_stricts[fill] = false
-						n.cand_plan_buf.exp_pos[fill] = s_after.body.pos
+						n.cand_plan_buf.exp_pos[fill] = post_body.pos
 					}
 					for c_rem in (t >> 3) + 1 ..< num_ckpts {
 						n.cand_ckpts[c_rem].touched_goal = true
@@ -1084,47 +1269,63 @@ nav_plan_move :: proc(
 		}
 
 		if !dead_or_lost {
+			end_body: ^game.Body
+			end_legs: res.Animation_State
+			end_stance: game.Stance
+			end_hurt: f32
+			if use_fast {
+				end_body = &fs.body
+				end_legs = fs.legs
+				end_stance = fs.stance
+				end_hurt = fs.hurt
+			} else {
+				es := &sim.world.soldiers[slot]
+				end_body = &es.body
+				end_legs = es.pose.legs
+				end_stance = es.controls.stance
+				end_hurt = sim.hurt
+			}
 			sc := eval_terminal(
-				b, g, slot, &sim.world.soldiers[slot], order, hint,
-				sim.hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
-				base_esc_ticks, dead_after_grab,
+				b, g, slot, end_body, end_legs, end_stance, order, hint,
+				end_hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
+				base_esc_ticks, dead_after_grab, ours.home,
 			)
-			save_best_candidate(n, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
+			save_best_candidate(n, use_fast, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, end_hurt)
 		}
 	}
 
 	// -------------------------------------------------------------------------
-	// Step B: Local-Blast full_replan + Lean 11-Seed Cold / 2-Seed Warm
+	// Step B: Local-Blast full_replan + 12-Seed Cold (w/ Jet_Backflip) / 2-Seed Warm
 	// -------------------------------------------------------------------------
 	slot_idx := max(i32(0), b.macro.slot_index[slot])
 	periodic_seed := ((i32(g.world.tick) + slot_idx * 4) % 12) == 0
 	full_replan := !best_valid || is_stuck || pos_err > 4.0 || goal_shift > 28.0 || need_crouch_law || has_blast || periodic_seed
 
-	step_b: [12]Nav_Macro
+	step_b: [13]Nav_Macro
 	step_b_count: i32
 	if full_replan {
-		step_b_count = 11
+		step_b_count = 12
 		if descent.x >= 0 {
-			s9: Nav_Macro = .Dodge_Away if has_hazard else .Hover_Jet_Right
-			s10: Nav_Macro = .Micro_Snap if dist_now < 110.0 else (.Power_Climb_Left if is_stuck else .Run_Right)
+			s10: Nav_Macro = .Dodge_Away if has_hazard else .Hover_Jet_Right
+			s11: Nav_Macro = .Micro_Snap if dist_now < 110.0 else (.Power_Climb_Left if is_stuck else .Run_Right)
 			step_b = {
 				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
-				.Backflip_Right, .Skim_Backflip_Right, .Power_Climb_Right, .Jump_Jet_Right,
-				s9, s10,
+				.Backflip_Right, .Skim_Backflip_Right, .Jet_Backflip_Right, .Power_Climb_Right, .Jump_Jet_Right,
+				s10, s11,
 				.Crouch_Hold,
 			}
 		} else {
-			s9: Nav_Macro = .Dodge_Away if has_hazard else .Hover_Jet_Left
-			s10: Nav_Macro = .Micro_Snap if dist_now < 110.0 else (.Power_Climb_Right if is_stuck else .Run_Left)
+			s10: Nav_Macro = .Dodge_Away if has_hazard else .Hover_Jet_Left
+			s11: Nav_Macro = .Micro_Snap if dist_now < 110.0 else (.Power_Climb_Right if is_stuck else .Run_Left)
 			step_b = {
 				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
-				.Backflip_Left, .Skim_Backflip_Left, .Power_Climb_Left, .Jump_Jet_Left,
-				s9, s10,
+				.Backflip_Left, .Skim_Backflip_Left, .Jet_Backflip_Left, .Power_Climb_Left, .Jump_Jet_Left,
+				s10, s11,
 				.Crouch_Hold,
 			}
 		}
 		if order.hold_ground || order.prefer_crouch || need_crouch_law {
-			step_b_count = 12
+			step_b_count = 13
 		}
 	} else {
 		step_b_count = 2
@@ -1140,7 +1341,11 @@ nav_plan_move :: proc(
 		pilot_mode := is_pilot_macro(macro)
 		cached_dir := descent
 
-		lib.sim_restore(sim, slot, &root_snap)
+		if use_fast {
+			fs = root_fs
+		} else {
+			lib.sim_restore(sim, slot, &root_snap)
+		}
 		dead_or_lost := false
 		dead_after_grab := false
 		h_cost := f32(0.0)
@@ -1152,13 +1357,38 @@ nav_plan_move :: proc(
 			if (t & 7) == 0 {
 				ck := t >> 3
 				if ck < num_ckpts {
-					lib.sim_save(sim, slot, &n.cand_snaps[ck])
+					if use_fast {
+						n.cand_fast_snaps[ck] = fs
+					} else {
+						lib.sim_save(sim, slot, &n.cand_snaps[ck])
+					}
 					n.cand_ckpts[ck] = {hazard_cost = h_cost, touched_goal = touched, touch_tick = t_touch}
 				}
 			}
 
-			s := &sim.world.soldiers[slot]
-			n.cand_plan_buf.exp_pos[t] = s.body.pos
+			cur_body: ^game.Body
+			cur_legs: res.Animation_State
+			cur_aim: Vec2
+			cur_para: bool
+			cur_cf: i32
+			cur_tick: u32
+			if use_fast {
+				cur_body = &fs.body
+				cur_legs = fs.legs
+				cur_aim = fs.aim
+				cur_para = false
+				cur_cf = fs.cease_fire
+				cur_tick = fs.tick
+			} else {
+				s := &sim.world.soldiers[slot]
+				cur_body = &s.body
+				cur_legs = s.pose.legs
+				cur_aim = s.controls.aim
+				cur_para = s.carrying.parachuting
+				cur_cf = s.vitals.cease_fire
+				cur_tick = sim.world.tick
+			}
+			n.cand_plan_buf.exp_pos[t] = cur_body.pos
 
 			step_macro := macro
 			local_t := t
@@ -1166,32 +1396,55 @@ nav_plan_move :: proc(
 				step_macro = .Pilot_Backflip
 				local_t = t - t_touch
 				if (t & 3) == 0 || t == t_touch {
-					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s.body.pos, own_base, true)
+					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, cur_body.pos, own_base, true)
 				}
 			} else if pilot_mode && t > 0 && (t & 3) == 0 {
-				cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
+				cached_dir = field_descent_dir(b, order.field_idx, cur_body.pos, order.goal_pos, order.carrying_flag)
 			}
 
-			btns, aim, a_lock, a_strict := macro_command(step_macro, s, local_t, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+			btns, aim, a_lock, a_strict := macro_command(step_macro, cur_body, cur_legs, cur_aim, cur_para, cur_cf, local_t, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			n.cand_plan_buf.btns[t] = btns
 			n.cand_plan_buf.aims[t] = aim
 			n.cand_plan_buf.aim_locks[t] = a_lock
 			n.cand_plan_buf.aim_stricts[t] = a_strict
 
-			cmd := game.Command {
-				sequence = s.controls.sequence + 1,
-				buttons  = btns,
-				aim      = aim,
+			post_body: ^game.Body
+			post_legs: res.Animation_State
+			post_body_anim: res.Animation_State
+			post_stance: game.Stance
+			post_cf: i32
+			died_or_lost: bool
+			if use_fast {
+				fast_sim_step(fm, anims, &fs, btns, aim)
+				post_body = &fs.body
+				post_legs = fs.legs
+				post_body_anim = fs.body_anim
+				post_stance = fs.stance
+				post_cf = fs.cease_fire
+				died_or_lost = fs.died || fs.lost
+			} else {
+				s := &sim.world.soldiers[slot]
+				cmd := game.Command {
+					sequence = s.controls.sequence + 1,
+					buttons  = btns,
+					aim      = aim,
+				}
+				lib.sim_step(sim, &g.resources, slot, cmd)
+				s_after := &sim.world.soldiers[slot]
+				post_body = &s_after.body
+				post_legs = s_after.pose.legs
+				post_body_anim = s_after.pose.body
+				post_stance = s_after.controls.stance
+				post_cf = s_after.vitals.cease_fire
+				died_or_lost = sim.died || sim.lost
 			}
-			lib.sim_step(sim, &g.resources, slot, cmd)
 			steps_spent += 1
 
-			s_after := &sim.world.soldiers[slot]
 			if t == 0 {
-				n.cand_plan_buf.tick0_pos = s_after.body.pos
-				n.cand_plan_buf.tick0_vel = s_after.body.velocity
+				n.cand_plan_buf.tick0_pos = post_body.pos
+				n.cand_plan_buf.tick0_vel = post_body.velocity
 			}
-			if sim.died || sim.lost {
+			if died_or_lost {
 				if touched && grab_escape {
 					dead_after_grab = true
 					for fill in t + 1 ..< horizon {
@@ -1199,7 +1452,7 @@ nav_plan_move :: proc(
 						n.cand_plan_buf.aims[fill] = aim
 						n.cand_plan_buf.aim_locks[fill] = false
 						n.cand_plan_buf.aim_stricts[fill] = false
-						n.cand_plan_buf.exp_pos[fill] = s_after.body.pos
+						n.cand_plan_buf.exp_pos[fill] = post_body.pos
 					}
 					for c_rem in (t >> 3) + 1 ..< num_ckpts {
 						n.cand_ckpts[c_rem].hazard_cost = 1e6
@@ -1209,12 +1462,16 @@ nav_plan_move :: proc(
 				}
 				break
 			}
-			h_cost += eval_tick_hazards(b, s_after.body.pos, s_after.controls.stance, t + 1, hint)
-			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
+			h_cost += eval_tick_hazards(b, post_body.pos, post_stance, t + 1, hint)
+			if !touched && check_goal_arrived(g, post_body, post_legs, post_body_anim, post_stance, post_cf, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
 				if grab_escape {
-					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s_after.body.pos, own_base, true)
+					if use_fast {
+						fs.carrying_flag = true
+						fs.is_flag_thing = true
+					}
+					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, post_body.pos, own_base, true)
 				} else if !order.hold_ground {
 					cand_len = t + 1
 					for fill in t + 1 ..< horizon {
@@ -1222,7 +1479,7 @@ nav_plan_move :: proc(
 						n.cand_plan_buf.aims[fill] = aim
 						n.cand_plan_buf.aim_locks[fill] = false
 						n.cand_plan_buf.aim_stricts[fill] = false
-						n.cand_plan_buf.exp_pos[fill] = s_after.body.pos
+						n.cand_plan_buf.exp_pos[fill] = post_body.pos
 					}
 					for c_rem in (t >> 3) + 1 ..< num_ckpts {
 						n.cand_ckpts[c_rem].touched_goal = true
@@ -1234,30 +1491,91 @@ nav_plan_move :: proc(
 
 		if dead_or_lost do continue
 
+		end_body: ^game.Body
+		end_legs: res.Animation_State
+		end_stance: game.Stance
+		end_hurt: f32
+		if use_fast {
+			end_body = &fs.body
+			end_legs = fs.legs
+			end_stance = fs.stance
+			end_hurt = fs.hurt
+		} else {
+			es := &sim.world.soldiers[slot]
+			end_body = &es.body
+			end_legs = es.pose.legs
+			end_stance = es.controls.stance
+			end_hurt = sim.hurt
+		}
 		sc := eval_terminal(
-			b, g, slot, &sim.world.soldiers[slot], order, hint,
-			sim.hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
-			base_esc_ticks, dead_after_grab,
+			b, g, slot, end_body, end_legs, end_stance, order, hint,
+			end_hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
+			base_esc_ticks, dead_after_grab, ours.home,
 		)
-		save_best_candidate(n, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
+		save_best_candidate(n, use_fast, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, end_hurt)
 	}
 
 	// -------------------------------------------------------------------------
-	// Step C: Fine-Grained 6..32t Checkpoint-Local Mutations + Dual Safe-Splice / Pilot Tail
+	// Step C: Checkpoint-Local Macro Mutations + Raw Tape Ops (.Jet toggle & boundary shift)
 	// -------------------------------------------------------------------------
 	DUR_CHOICES := [6]i32{6, 8, 12, 16, 24, 32}
-	max_mut_ck := min(i32(7), num_ckpts)
+	max_mut_ck := max(i32(1), num_ckpts - 2)
+	trans_buf: [NAV_PLAN_MAX_LEN]i32
 	mut_iters := i32(0)
-	for best_valid && mut_iters < 96 && steps_spent + 16 <= order.step_budget {
+	for best_valid && mut_iters < 220 && steps_spent + 16 <= order.step_budget {
 		if order.hard_stop_fuel > 0 && lib.instructions_left() <= order.hard_stop_fuel do break
 
-		ck: i32
-		if (mut_iters & 1) == 0 {
-			ck = rng_int(&b.rng, min(i32(3), max_mut_ck))
-		} else {
-			ck = rng_int(&b.rng, max_mut_ck)
-		}
 		mut_iters += 1
+
+		// ~30% raw tape mutations (15% .Jet window toggle, 15% button-transition boundary shift)
+		tape_mode: i32 = 0 // 0 = macro mutation, 1 = toggle .Jet, 2 = boundary shift
+		tape_win_lo: i32 = 0
+		tape_win_hi: i32 = 0
+		tape_fill_btn: game.Buttons = {}
+		ck: i32 = 0
+
+		plan_lim := min(n.best_plan_buf.len, horizon)
+		if plan_lim >= 16 && rng_int(&b.rng, 10) < 3 {
+			tape_mode = 1 if rng_int(&b.rng, 2) == 0 else 2
+			if tape_mode == 2 {
+				trans_count: i32 = 0
+				for k in i32(1) ..< plan_lim {
+					if n.best_plan_buf.btns[k] != n.best_plan_buf.btns[k - 1] {
+						trans_buf[trans_count] = k
+						trans_count += 1
+					}
+				}
+				if trans_count > 0 {
+					bnd := trans_buf[rng_int(&b.rng, trans_count)]
+					delta := 1 + rng_int(&b.rng, 5)
+					if rng_int(&b.rng, 2) == 0 do delta = -delta
+					new_bnd := clamp(bnd + delta, i32(0), plan_lim - 1)
+					if new_bnd != bnd {
+						tape_win_lo = min(bnd, new_bnd)
+						tape_win_hi = max(bnd, new_bnd)
+						tape_fill_btn = n.best_plan_buf.btns[bnd - 1] if delta > 0 else n.best_plan_buf.btns[bnd]
+						ck = min(tape_win_lo >> 3, num_ckpts - 1)
+					} else {
+						tape_mode = 1
+					}
+				} else {
+					tape_mode = 1
+				}
+			}
+			if tape_mode == 1 {
+				win_len := 4 + rng_int(&b.rng, 13) // 4..16 ticks
+				max_start := max(i32(1), plan_lim - win_len)
+				tape_win_lo = rng_int(&b.rng, max_start)
+				tape_win_hi = min(tape_win_lo + win_len, plan_lim)
+				ck = min(tape_win_lo >> 3, num_ckpts - 1)
+			}
+		} else {
+			if (mut_iters & 1) == 0 {
+				ck = rng_int(&b.rng, min(i32(4), max_mut_ck))
+			} else {
+				ck = rng_int(&b.rng, max_mut_ck)
+			}
+		}
 
 		t0 := ck * 8
 		rem := horizon - t0
@@ -1265,8 +1583,9 @@ nav_plan_move :: proc(
 		meta := n.best_ckpts[ck]
 		if meta.hazard_cost >= 1e5 do continue
 		if meta.touched_goal && !order.hold_ground && !grab_escape do continue
+		if tape_mode != 0 && meta.touched_goal && grab_escape do continue
 
-		ck_pos := n.best_snaps[ck].soldier.body.pos
+		ck_pos := n.best_fast_snaps[ck].body.pos if use_fast else n.best_snaps[ck].soldier.body.pos
 		ck_dir: Vec2
 		if meta.touched_goal && grab_escape {
 			ck_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, ck_pos, own_base, true)
@@ -1274,45 +1593,51 @@ nav_plan_move :: proc(
 			ck_dir = field_descent_dir(b, order.field_idx, ck_pos, order.goal_pos, order.carrying_flag)
 		}
 
-		ck_right := ck_dir.x >= 0
-		ck_extra: Nav_Macro
-		if has_hazard {
-			ck_extra = .Dodge_Away
-		} else if utils.length(ck_pos - order.goal_pos) < 95.0 {
-			ck_extra = .Micro_Snap
-		} else if ck_dir.y > 0.55 {
-			ck_extra = .Idle_Stand
-		} else if is_stuck {
-			ck_extra = .Power_Climb_Left if ck_right else .Power_Climb_Right
-		} else {
-			ck_extra = .Skim_Backflip_Left if ck_right else .Skim_Backflip_Right
-		}
-		ck_pilot_alt: Nav_Macro = .Pilot_Climb_Jet if ck_dir.y < -0.15 else .Pilot_Run_Drop
-
-		ck_pool: [14]Nav_Macro
-		if ck_right {
-			ck_pool = {
-				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, ck_pilot_alt,
-				.Backflip_Right, .Skim_Backflip_Right, .Backflip_Delay_Right, .BHop_Right,
-				.Power_Climb_Right, .Vault_Jump_Right, .Jump_Jet_Right, .Hover_Jet_Right,
-				.Run_Right, ck_extra,
+		mut_macro: Nav_Macro = .Pilot_Backflip
+		mut_is_pilot := false
+		t_end_mut := t0
+		if tape_mode == 0 {
+			ck_right := ck_dir.x >= 0
+			ck_extra: Nav_Macro
+			if has_hazard {
+				ck_extra = .Dodge_Away
+			} else if utils.length(ck_pos - order.goal_pos) < 95.0 {
+				ck_extra = .Micro_Snap
+			} else if ck_dir.y > 0.55 {
+				// Never drop with Idle_Stand ({}) into .Fall {0,0} wipe — hold goal-ward run!
+				ck_extra = .Run_Right if ck_right else .Run_Left
+			} else if is_stuck {
+				ck_extra = .Power_Climb_Left if ck_right else .Power_Climb_Right
+			} else {
+				ck_extra = .Skim_Backflip_Left if ck_right else .Skim_Backflip_Right
 			}
-		} else {
-			ck_pool = {
-				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, ck_pilot_alt,
-				.Backflip_Left, .Skim_Backflip_Left, .Backflip_Delay_Left, .BHop_Left,
-				.Power_Climb_Left, .Vault_Jump_Left, .Jump_Jet_Left, .Hover_Jet_Left,
-				.Run_Left, ck_extra,
-			}
-		}
+			ck_pilot_alt: Nav_Macro = .Pilot_Climb_Jet if ck_dir.y < -0.15 else .Pilot_Run_Drop
 
-		mut_macro := ck_pool[rng_int(&b.rng, i32(len(ck_pool)))]
-		mut_is_pilot := is_pilot_macro(mut_macro)
-		dur := DUR_CHOICES[rng_int(&b.rng, 6)]
-		if mut_macro == .Vault_Jump_Left || mut_macro == .Vault_Jump_Right || mut_macro == .Power_Climb_Left || mut_macro == .Power_Climb_Right {
-			if dur < 18 do dur = 18
+			ck_pool: [15]Nav_Macro
+			if ck_right {
+				ck_pool = {
+					.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, ck_pilot_alt,
+					.Backflip_Right, .Skim_Backflip_Right, .Jet_Backflip_Right, .Backflip_Delay_Right, .BHop_Right,
+					.Power_Climb_Right, .Vault_Jump_Right, .Jump_Jet_Right, .Hover_Jet_Right,
+					.Run_Right, ck_extra,
+				}
+			} else {
+				ck_pool = {
+					.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, ck_pilot_alt,
+					.Backflip_Left, .Skim_Backflip_Left, .Jet_Backflip_Left, .Backflip_Delay_Left, .BHop_Left,
+					.Power_Climb_Left, .Vault_Jump_Left, .Jump_Jet_Left, .Hover_Jet_Left,
+					.Run_Left, ck_extra,
+				}
+			}
+
+			mut_macro = ck_pool[rng_int(&b.rng, i32(len(ck_pool)))]
+			mut_is_pilot = is_pilot_macro(mut_macro)
+			dur := DUR_CHOICES[rng_int(&b.rng, 6)]
+			if mut_macro == .Vault_Jump_Left || mut_macro == .Vault_Jump_Right || mut_macro == .Power_Climb_Left || mut_macro == .Power_Climb_Right {
+				if dur < 18 do dur = 18
+			}
+			t_end_mut = min(t0 + dur, horizon)
 		}
-		t_end_mut := min(t0 + dur, horizon)
 
 		for i in i32(0) ..< t0 {
 			n.cand_plan_buf.btns[i] = n.best_plan_buf.btns[i]
@@ -1325,12 +1650,20 @@ nav_plan_move :: proc(
 			n.cand_plan_buf.tick0_pos = n.best_plan_buf.tick0_pos
 			n.cand_plan_buf.tick0_vel = n.best_plan_buf.tick0_vel
 		}
-		for c in i32(0) ..< ck {
-			n.cand_snaps[c] = n.best_snaps[c]
-			n.cand_ckpts[c] = n.best_ckpts[c]
+		if use_fast {
+			for c in i32(0) ..< ck {
+				n.cand_fast_snaps[c] = n.best_fast_snaps[c]
+				n.cand_ckpts[c] = n.best_ckpts[c]
+			}
+			fs = n.best_fast_snaps[ck]
+		} else {
+			for c in i32(0) ..< ck {
+				n.cand_snaps[c] = n.best_snaps[c]
+				n.cand_ckpts[c] = n.best_ckpts[c]
+			}
+			lib.sim_restore(sim, slot, &n.best_snaps[ck])
 		}
 
-		lib.sim_restore(sim, slot, &n.best_snaps[ck])
 		h_cost := meta.hazard_cost
 		touched := meta.touched_goal
 		t_touch := meta.touch_tick
@@ -1339,7 +1672,7 @@ nav_plan_move :: proc(
 		dead_after_grab := false
 		cached_dir := ck_dir
 
-		use_plan_tail := (t_end_mut + 6 < n.best_plan_buf.len) && !(touched && grab_escape) && (rng_int(&b.rng, 3) == 0)
+		use_plan_tail := (tape_mode == 0) && (t_end_mut + 6 < n.best_plan_buf.len) && !(touched && grab_escape) && (rng_int(&b.rng, 3) == 0)
 		tail_pilot: Nav_Macro = .Pilot_Skim if (rng_int(&b.rng, 4) == 0 && (!combat_active || order.carrying_flag)) else pilot_cont
 		tail_dir_valid := false
 
@@ -1347,13 +1680,38 @@ nav_plan_move :: proc(
 			if (t & 7) == 0 {
 				c := t >> 3
 				if c < num_ckpts {
-					lib.sim_save(sim, slot, &n.cand_snaps[c])
+					if use_fast {
+						n.cand_fast_snaps[c] = fs
+					} else {
+						lib.sim_save(sim, slot, &n.cand_snaps[c])
+					}
 					n.cand_ckpts[c] = {hazard_cost = h_cost, touched_goal = touched, touch_tick = t_touch}
 				}
 			}
 
-			s := &sim.world.soldiers[slot]
-			n.cand_plan_buf.exp_pos[t] = s.body.pos
+			cur_body: ^game.Body
+			cur_legs: res.Animation_State
+			cur_aim: Vec2
+			cur_para: bool
+			cur_cf: i32
+			cur_tick: u32
+			if use_fast {
+				cur_body = &fs.body
+				cur_legs = fs.legs
+				cur_aim = fs.aim
+				cur_para = false
+				cur_cf = fs.cease_fire
+				cur_tick = fs.tick
+			} else {
+				s := &sim.world.soldiers[slot]
+				cur_body = &s.body
+				cur_legs = s.pose.legs
+				cur_aim = s.controls.aim
+				cur_para = s.carrying.parachuting
+				cur_cf = s.vitals.cease_fire
+				cur_tick = sim.world.tick
+			}
+			n.cand_plan_buf.exp_pos[t] = cur_body.pos
 
 			btns: game.Buttons
 			aim: Vec2
@@ -1361,18 +1719,42 @@ nav_plan_move :: proc(
 
 			if touched && grab_escape {
 				if t == t0 || t == t_touch || (t & 3) == 0 {
-					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s.body.pos, own_base, true)
+					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, cur_body.pos, own_base, true)
 				}
-				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, s, t - t_touch, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, cur_body, cur_legs, cur_aim, cur_para, cur_cf, t - t_touch, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
+			} else if tape_mode != 0 {
+				if t < n.best_plan_buf.len {
+					btns = n.best_plan_buf.btns[t]
+					if t >= tape_win_lo && t < tape_win_hi {
+						if tape_mode == 1 {
+							btns ~= {.Jet}
+						} else {
+							btns = tape_fill_btn
+						}
+					}
+					aim = n.best_plan_buf.aims[t]
+					a_lock = n.best_plan_buf.aim_locks[t]
+					a_strict = n.best_plan_buf.aim_stricts[t]
+					if combat_active && t < 16 && !a_strict {
+						aim = hint.combat_aim
+						a_lock = false
+					}
+				} else {
+					if !tail_dir_valid || (t & 3) == 0 {
+						cached_dir = field_descent_dir(b, order.field_idx, cur_body.pos, order.goal_pos, order.carrying_flag)
+						tail_dir_valid = true
+					}
+					btns, aim, a_lock, a_strict = macro_command(tail_pilot, cur_body, cur_legs, cur_aim, cur_para, cur_cf, t - n.best_plan_buf.len, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				}
 			} else if t < t_end_mut {
 				if mut_is_pilot && t > t0 && (t & 3) == 0 {
-					cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
+					cached_dir = field_descent_dir(b, order.field_idx, cur_body.pos, order.goal_pos, order.carrying_flag)
 				}
-				btns, aim, a_lock, a_strict = macro_command(mut_macro, s, t - t0, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				btns, aim, a_lock, a_strict = macro_command(mut_macro, cur_body, cur_legs, cur_aim, cur_para, cur_cf, t - t0, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			} else {
 				replayed := false
 				if use_plan_tail && t < n.best_plan_buf.len {
-					if !n.best_plan_buf.aim_stricts[t] || s.pose.legs.id == .Jump_Side || s.pose.legs.id == .Roll_Back {
+					if !n.best_plan_buf.aim_stricts[t] || cur_legs.id == .Jump_Side || cur_legs.id == .Roll_Back {
 						btns = n.best_plan_buf.btns[t]
 						aim = n.best_plan_buf.aims[t]
 						a_lock = n.best_plan_buf.aim_locks[t]
@@ -1388,10 +1770,10 @@ nav_plan_move :: proc(
 				}
 				if !replayed {
 					if !tail_dir_valid || (t & 3) == 0 {
-						cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
+						cached_dir = field_descent_dir(b, order.field_idx, cur_body.pos, order.goal_pos, order.carrying_flag)
 						tail_dir_valid = true
 					}
-					btns, aim, a_lock, a_strict = macro_command(tail_pilot, s, t - t_end_mut, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+					btns, aim, a_lock, a_strict = macro_command(tail_pilot, cur_body, cur_legs, cur_aim, cur_para, cur_cf, t - t_end_mut, t, cur_tick, order, hint, cached_dir, hazard_pos, has_hazard)
 				}
 			}
 
@@ -1400,20 +1782,43 @@ nav_plan_move :: proc(
 			n.cand_plan_buf.aim_locks[t] = a_lock
 			n.cand_plan_buf.aim_stricts[t] = a_strict
 
-			cmd := game.Command {
-				sequence = s.controls.sequence + 1,
-				buttons  = btns,
-				aim      = aim,
+			post_body: ^game.Body
+			post_legs: res.Animation_State
+			post_body_anim: res.Animation_State
+			post_stance: game.Stance
+			post_cf: i32
+			died_or_lost: bool
+			if use_fast {
+				fast_sim_step(fm, anims, &fs, btns, aim)
+				post_body = &fs.body
+				post_legs = fs.legs
+				post_body_anim = fs.body_anim
+				post_stance = fs.stance
+				post_cf = fs.cease_fire
+				died_or_lost = fs.died || fs.lost
+			} else {
+				s := &sim.world.soldiers[slot]
+				cmd := game.Command {
+					sequence = s.controls.sequence + 1,
+					buttons  = btns,
+					aim      = aim,
+				}
+				lib.sim_step(sim, &g.resources, slot, cmd)
+				s_after := &sim.world.soldiers[slot]
+				post_body = &s_after.body
+				post_legs = s_after.pose.legs
+				post_body_anim = s_after.pose.body
+				post_stance = s_after.controls.stance
+				post_cf = s_after.vitals.cease_fire
+				died_or_lost = sim.died || sim.lost
 			}
-			lib.sim_step(sim, &g.resources, slot, cmd)
 			steps_spent += 1
 
-			s_after := &sim.world.soldiers[slot]
 			if t == 0 {
-				n.cand_plan_buf.tick0_pos = s_after.body.pos
-				n.cand_plan_buf.tick0_vel = s_after.body.velocity
+				n.cand_plan_buf.tick0_pos = post_body.pos
+				n.cand_plan_buf.tick0_vel = post_body.velocity
 			}
-			if sim.died || sim.lost {
+			if died_or_lost {
 				if touched && grab_escape {
 					dead_after_grab = true
 					for fill in t + 1 ..< horizon {
@@ -1421,7 +1826,7 @@ nav_plan_move :: proc(
 						n.cand_plan_buf.aims[fill] = aim
 						n.cand_plan_buf.aim_locks[fill] = false
 						n.cand_plan_buf.aim_stricts[fill] = false
-						n.cand_plan_buf.exp_pos[fill] = s_after.body.pos
+						n.cand_plan_buf.exp_pos[fill] = post_body.pos
 					}
 					for c_rem in (t >> 3) + 1 ..< num_ckpts {
 						n.cand_ckpts[c_rem].hazard_cost = 1e6
@@ -1431,12 +1836,16 @@ nav_plan_move :: proc(
 				}
 				break
 			}
-			h_cost += eval_tick_hazards(b, s_after.body.pos, s_after.controls.stance, t + 1, hint)
-			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
+			h_cost += eval_tick_hazards(b, post_body.pos, post_stance, t + 1, hint)
+			if !touched && check_goal_arrived(g, post_body, post_legs, post_body_anim, post_stance, post_cf, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
 				if grab_escape {
-					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s_after.body.pos, own_base, true)
+					if use_fast {
+						fs.carrying_flag = true
+						fs.is_flag_thing = true
+					}
+					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, post_body.pos, own_base, true)
 				} else if !order.hold_ground {
 					cand_len = t + 1
 					for fill in t + 1 ..< horizon {
@@ -1444,7 +1853,7 @@ nav_plan_move :: proc(
 						n.cand_plan_buf.aims[fill] = aim
 						n.cand_plan_buf.aim_locks[fill] = false
 						n.cand_plan_buf.aim_stricts[fill] = false
-						n.cand_plan_buf.exp_pos[fill] = s_after.body.pos
+						n.cand_plan_buf.exp_pos[fill] = post_body.pos
 					}
 					for c_rem in (t >> 3) + 1 ..< num_ckpts {
 						n.cand_ckpts[c_rem].touched_goal = true
@@ -1456,12 +1865,28 @@ nav_plan_move :: proc(
 
 		if dead_or_lost do continue
 
+		end_body: ^game.Body
+		end_legs: res.Animation_State
+		end_stance: game.Stance
+		end_hurt: f32
+		if use_fast {
+			end_body = &fs.body
+			end_legs = fs.legs
+			end_stance = fs.stance
+			end_hurt = fs.hurt
+		} else {
+			es := &sim.world.soldiers[slot]
+			end_body = &es.body
+			end_legs = es.pose.legs
+			end_stance = es.controls.stance
+			end_hurt = sim.hurt
+		}
 		sc := eval_terminal(
-			b, g, slot, &sim.world.soldiers[slot], order, hint,
-			sim.hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
-			base_esc_ticks, dead_after_grab,
+			b, g, slot, end_body, end_legs, end_stance, order, hint,
+			end_hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
+			base_esc_ticks, dead_after_grab, ours.home,
 		)
-		save_best_candidate(n, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
+		save_best_candidate(n, use_fast, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, end_hurt)
 	}
 
 	if !best_valid {
