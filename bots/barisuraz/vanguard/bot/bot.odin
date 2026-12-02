@@ -9,9 +9,9 @@ BANK_CAP :: i64(2_400_000_000)
 TICK_INCOME :: i64(40_000_000)
 POST_CMD_RESERVE :: i64(6_000_000)
 SOLDIER_FUEL_GUARD :: i64(3_500_000)
-TICK_FIXED_DEBIT :: i64(2_500_000)
-STEP_VIRTUAL_COST :: i64(8_500)
-SOLDIER_BASE_COST :: i64(850_000)
+TICK_FIXED_DEBIT :: i64(6_800_000)
+STEP_VIRTUAL_COST :: i64(8_650)
+SOLDIER_BASE_COST :: i64(900_000)
 
 bots_init :: proc(b: ^Bots, seed: u64) {
 	rng_seed(&b.rng, seed)
@@ -21,7 +21,7 @@ bots_init :: proc(b: ^Bots, seed: u64) {
 	b.budget.virtual_bank = BANK_CAP
 	b.budget.last_tick = 0
 	b.budget.tick_fuel_start = BANK_CAP
-	b.budget.tick_step_pool = 3800
+	b.budget.tick_step_pool = 2850
 	b.budget.high_leverage = false
 	nav_init(b)
 	combat_init(b, seed)
@@ -45,7 +45,7 @@ bots_new_round :: proc(b: ^Bots, g: ^game.Game) {
 	b.budget.virtual_bank = BANK_CAP
 	b.budget.last_tick = g.world.tick
 	b.budget.tick_fuel_start = BANK_CAP
-	b.budget.tick_step_pool = 3800
+	b.budget.tick_step_pool = 2850
 	b.budget.high_leverage = false
 	b.threat = {}
 	nav_new_round(b, g)
@@ -106,7 +106,26 @@ bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string,
 		nav_update_fields(b, g, nav_field_floor)
 	}
 
-	// Step 5: Causal per-soldier execution with dynamic remaining-pool rollover
+	// Step 5: Causal per-soldier execution with fair rollover & pole-camper cap
+	for i in 0 ..< alive_count {
+		s_id := alive_slots[i]
+		ord := &b.macro.orders[s_id]
+		if ord.hold_ground && ord.step_budget > 380 {
+			s_pos := g.world.soldiers[s_id].body.pos
+			local_blast := false
+			for hi in i32(0) ..< b.threat.hazard_count {
+				hz := &b.threat.hazards[hi]
+				if (hz.kind == .Frag_Grenade || hz.kind == .Rocket_M79) && utils.length(s_pos - hz.explode_pos) < 200.0 {
+					local_blast = true
+					break
+				}
+			}
+			if !local_blast {
+				ord.step_budget = 380
+			}
+		}
+	}
+
 	rem_steps := b.budget.tick_step_pool
 	for i in 0 ..< alive_count {
 		slot := alive_slots[i]
@@ -114,12 +133,19 @@ bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string,
 		order := &b.macro.orders[slot]
 		order.hard_stop_fuel = POST_CMD_RESERVE + i64(rem) * SOLDIER_FUEL_GUARD
 
-		avail := rem_steps - rem * 250
+		future_planned: i32 = 0
+		for j in i + 1 ..< alive_count {
+			future_planned += b.macro.orders[alive_slots[j]].step_budget
+		}
+		avail := rem_steps - future_planned
 		if avail > order.step_budget {
 			order.step_budget = avail
 		}
-		if order.step_budget > 3200 {
-			order.step_budget = 3200
+		if order.step_budget > rem_steps {
+			order.step_budget = rem_steps
+		}
+		if order.step_budget > 2200 {
+			order.step_budget = 2200
 		}
 		if order.step_budget < 0 {
 			order.step_budget = 0
@@ -152,11 +178,11 @@ bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string,
 role_exec_priority :: proc(r: Role) -> i32 {
 	switch r {
 	case .Carrier:   return 6
-	case .Hunter:    return 5
-	case .Retriever: return 4
-	case .Blocker:   return 3
-	case .Breaker:   return 2
-	case .Escort:    return 1
+	case .Retriever: return 5
+	case .Hunter:    return 4
+	case .Breaker:   return 3
+	case .Escort:    return 2
+	case .Blocker:   return 1
 	}
 	return 0
 }
@@ -223,18 +249,20 @@ budget_begin_tick :: proc(b: ^Bots, g: ^game.Game) {
 	}
 	b.budget.high_leverage = high_lev
 
-	pool: i32 = 3800
+	pool: i32 = 2850
 	if effective_bank < 35_000_000 {
 		pool = 300
 	} else if effective_bank < 100_000_000 {
-		pool = 900
+		pool = 800
 	} else if effective_bank < 250_000_000 {
-		pool = 1500
-	} else if high_lev && effective_bank > 400_000_000 {
-		// Scale smoothly from 4,200 at 400M bank up to 5,300 at 1,600M+ bank
-		excess := effective_bank - 400_000_000
+		pool = 1400
+	} else if effective_bank < 500_000_000 {
+		pool = 2200
+	} else if high_lev && effective_bank > 700_000_000 {
+		// Scale smoothly from 3,100 at 700M bank up to 3,650 at 1,900M+ bank
+		excess := effective_bank - 700_000_000
 		if excess > 1_200_000_000 do excess = 1_200_000_000
-		pool = 4200 + i32((excess * 1100) / 1_200_000_000)
+		pool = 3100 + i32((excess * 550) / 1_200_000_000)
 	}
 	b.budget.tick_step_pool = pool
 }

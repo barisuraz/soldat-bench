@@ -1,5 +1,6 @@
 package bot
 
+import "core:math"
 import "sr:core/game"
 import "sr:core/utils"
 import lib "sdk:lib"
@@ -7,6 +8,7 @@ import lib "sdk:lib"
 @(private = "file")
 Nav_Macro :: enum u8 {
 	Pilot_Backflip,
+	Pilot_Skim,
 	Pilot_BHop,
 	Pilot_Climb_Jet,
 	Pilot_Run_Drop,
@@ -16,16 +18,25 @@ Nav_Macro :: enum u8 {
 	BHop_Right,
 	Backflip_Left,
 	Backflip_Right,
+	Skim_Backflip_Left,
+	Skim_Backflip_Right,
 	Backflip_Delay_Left,
 	Backflip_Delay_Right,
 	Backflip_Delay16_Left,
 	Backflip_Delay16_Right,
+	Roll_Vault_Left,
+	Roll_Vault_Right,
+	Vault_Jump_Left,
+	Vault_Jump_Right,
+	Power_Climb_Left,
+	Power_Climb_Right,
 	Jump_Jet_Left,
 	Jump_Jet_Right,
 	Hover_Jet_Left,
 	Hover_Jet_Right,
 	Jet_Left,
 	Jet_Right,
+	Jet_Burst_Up,
 	Jet_Feather_Up,
 	Crouch_Roll_Left,
 	Crouch_Roll_Right,
@@ -38,7 +49,7 @@ Nav_Macro :: enum u8 {
 
 @(private = "file")
 is_pilot_macro :: proc(macro: Nav_Macro) -> bool {
-	return macro == .Pilot_Backflip || macro == .Pilot_BHop || macro == .Pilot_Climb_Jet || macro == .Pilot_Run_Drop
+	return macro == .Pilot_Backflip || macro == .Pilot_Skim || macro == .Pilot_BHop || macro == .Pilot_Climb_Jet || macro == .Pilot_Run_Drop
 }
 
 @(private = "file")
@@ -58,17 +69,34 @@ point_seg_dist_sq :: proc(p, a, b: Vec2) -> f32 {
 }
 
 @(private = "file")
-nearest_hazard_pos :: proc(b: ^Bots, pos: Vec2) -> (hpos: Vec2, found: bool) {
-	best_d := f32(1e9)
+nearest_hazard_pos :: proc(b: ^Bots, pos: Vec2) -> (hpos: Vec2, has_hazard: bool, has_blast: bool) {
+	best_d := f32(190.0)
+	chest := pos + {0, -9.0}
 	count := b.threat.hazard_count
 	for i in i32(0) ..< count {
 		h := &b.threat.hazards[i]
-		p := h.explode_pos if (h.kind == .Frag_Grenade || h.kind == .Rocket_M79) else h.pos
-		d := utils.length(pos - p)
-		if d < best_d {
-			best_d = d
-			hpos = p
-			found = true
+		switch h.kind {
+		case .Frag_Grenade, .Rocket_M79:
+			d := min(utils.length(pos - h.explode_pos), utils.length(pos - h.pos))
+			if d < 190.0 {
+				has_blast = true
+				if d < best_d {
+					best_d = d
+					hpos = h.explode_pos
+					has_hazard = true
+				}
+			}
+		case .Fast_Bullet:
+			seg_end := h.pos + h.vel * 8.0
+			d2 := point_seg_dist_sq(chest, h.pos, seg_end)
+			if d2 < 48.0 * 48.0 {
+				d := math.sqrt(d2)
+				if d < best_d {
+					best_d = d
+					hpos = h.pos
+					has_hazard = true
+				}
+			}
 		}
 	}
 	return
@@ -76,19 +104,116 @@ nearest_hazard_pos :: proc(b: ^Bots, pos: Vec2) -> (hpos: Vec2, found: bool) {
 
 @(private = "file")
 field_descent_dir :: proc(b: ^Bots, field_idx: i32, pos: Vec2, goal_pos: Vec2, carrying_flag: bool) -> Vec2 {
-	if utils.length(goal_pos - pos) < 64.0 {
-		return utils.normalize(goal_pos - pos)
+	n := &b.nav
+	to_goal := goal_pos - pos
+	d_goal := utils.length(to_goal)
+	if !n.initialized || field_idx < 0 || field_idx >= NAV_TOTAL_FIELDS || !n.field_valid[field_idx] {
+		return utils.normalize(to_goal) if d_goal > 0.001 else Vec2{1, 0}
 	}
-	step := f32(16.0)
-	dl := nav_travel_ticks(b, field_idx, pos + {-step, 0}, carrying_flag)
-	dr := nav_travel_ticks(b, field_idx, pos + {step, 0}, carrying_flag)
-	du := nav_travel_ticks(b, field_idx, pos + {0, -step}, carrying_flag)
-	dd := nav_travel_ticks(b, field_idx, pos + {0, step}, carrying_flag)
-	grad := Vec2{dl - dr, du - dd}
-	if utils.length(grad) > 0.05 {
-		return utils.normalize(grad)
+
+	// If goal_pos is an off-field Hold_Point (e.g. walk_clear kit detour), steer directly to it
+	if utils.length(n.field_goals[field_idx] - goal_pos) >= 40.0 && d_goal < 220.0 {
+		return utils.normalize(to_goal) if d_goal > 0.001 else Vec2{1, 0}
 	}
-	return utils.normalize(goal_pos - pos)
+
+	p := pos + Vec2{0, -6.0}
+	cols := n.cols
+	rows := n.rows
+	cx := clamp(i32(math.floor((p.x - n.min_x) * n.inv_cell)), 0, cols - 1)
+	cy := clamp(i32(math.floor((p.y - n.min_y) * n.inv_cell)), 0, rows - 1)
+
+	dist := n.fields[field_idx]
+	edges := n.edges_flag if carrying_flag else n.edges_normal
+	limit := NAV_UNREACHABLE * 0.5
+
+	ux := cx
+	uy := cy
+	u := uy * cols + ux
+	u_cost := dist[u]
+	pull := Vec2{0, 0}
+
+	// If torso cell is wedged against wall/corner, snap to nearest reachable cell in 5x5
+	if u_cost >= limit {
+		best_d2 := f32(1e18)
+		for dy in i32(-2) ..= i32(2) {
+			sy := cy + dy
+			if sy < 0 || sy >= rows do continue
+			for dx in i32(-2) ..= i32(2) {
+				sx := cx + dx
+				if sx < 0 || sx >= cols do continue
+				idx := sy * cols + sx
+				if dist[idx] < limit {
+					cc := Vec2{n.min_x + (f32(sx) + 0.5) * n.cell_size, n.min_y + (f32(sy) + 0.5) * n.cell_size - 6.0}
+					d := cc - p
+					d2 := d.x * d.x + d.y * d.y
+					if d2 < best_d2 {
+						best_d2 = d2
+						ux = sx
+						uy = sy
+						u = idx
+						u_cost = dist[idx]
+						pull = utils.normalize(d) * 0.35
+					}
+				}
+			}
+		}
+	}
+
+	// Direct line near goal ONLY when field cost confirms no ceiling/wall separates us!
+	if d_goal < 64.0 && u_cost <= (d_goal * (1.0 / 4.8)) * 1.70 + 8.0 {
+		return utils.normalize(to_goal) if d_goal > 0.001 else Vec2{1, 0}
+	}
+
+	if u_cost < limit {
+		DIR_DX := [8]i32{1, 1, 0, -1, -1, -1, 0, 1}
+		DIR_DY := [8]i32{0, 1, 1, 1, 0, -1, -1, -1}
+		INV_D  := f32(0.70710678)
+		DIR_UX := [8]f32{1, INV_D, 0, -INV_D, -1, -INV_D, 0, INV_D}
+		DIR_UY := [8]f32{0, INV_D, 1, INV_D, 0, -INV_D, -1, -INV_D}
+
+		qs: [8]f32
+		valid_k: [8]bool
+		best_q := f32(1e18)
+		best_vec := Vec2{0, 0}
+		found_edge := false
+
+		for k in 0 ..< 8 {
+			c_u8 := edges[u][k]
+			if c_u8 == 0 do continue
+			nx := ux + DIR_DX[k]
+			ny := uy + DIR_DY[k]
+			if nx < 0 || nx >= cols || ny < 0 || ny >= rows do continue
+			v_cost := dist[ny * cols + nx]
+			if v_cost >= limit do continue
+
+			q := v_cost + f32(c_u8) * 0.125
+			qs[k] = q
+			valid_k[k] = true
+			if q < best_q {
+				best_q = q
+				best_vec = Vec2{DIR_UX[k], DIR_UY[k]}
+				found_edge = true
+			}
+		}
+
+		if found_edge {
+			sum_dir := pull
+			q_ceil := best_q + 1.15
+			for k in 0 ..< 8 {
+				if !valid_k[k] do continue
+				w := q_ceil - qs[k]
+				if w > 0.0 {
+					sum_dir += Vec2{DIR_UX[k], DIR_UY[k]} * w
+				}
+			}
+			if utils.length(sum_dir) > 0.05 {
+				return utils.normalize(sum_dir)
+			}
+			return utils.normalize(best_vec + pull)
+		}
+	}
+
+	return utils.normalize(to_goal) if d_goal > 0.001 else Vec2{1, 0}
 }
 
 @(private = "file")
@@ -98,6 +223,7 @@ check_goal_arrived :: proc(
 	order: ^Tactical_Order,
 	ours: lib.Flag_View,
 	score_cap_check: bool,
+	need_flag_touch: bool,
 	goal_touch_rad: f32,
 	t1: i32,
 ) -> bool {
@@ -108,6 +234,9 @@ check_goal_arrived :: proc(
 		}
 		return false
 	}
+	if need_flag_touch && s.vitals.cease_fire > 0 {
+		return false
+	}
 	gt := order.goal_pos + order.goal_vel * f32(min(t1, i32(24)))
 	return utils.length(s.body.pos - gt) <= goal_touch_rad
 }
@@ -116,7 +245,8 @@ check_goal_arrived :: proc(
 macro_command :: proc(
 	macro: Nav_Macro,
 	s: ^game.Soldier,
-	step_t: i32,
+	local_t: i32,
+	world_dt: i32,
 	world_tick: u32,
 	order: ^Tactical_Order,
 	hint: ^Position_Hint,
@@ -135,7 +265,7 @@ macro_command :: proc(
 		aim = pos + {f32(s.body.direction) * 200.0, 0}
 	}
 
-	combat_pin := hint != nil && hint.active && hint.combat_aim_active && step_t < 16
+	combat_pin := hint != nil && hint.active && hint.combat_aim_active && world_dt < 16
 
 	// Parachute instant-cut for all movement macros (parachute.odin:53 cuts on .Jet when cease_fire < 60)
 	if s.carrying.parachuting && macro != .Idle_Stand && macro != .Crouch_Hold {
@@ -171,6 +301,19 @@ macro_command :: proc(
 		} else {
 			eff_macro = .Backflip_Right if cached_dir.x >= 0 else .Backflip_Left
 		}
+	case .Pilot_Skim:
+		if cached_dir.y > 0.65 && abs(cached_dir.x) < 0.48 {
+			if cached_dir.x > 0.18 {
+				buttons = {.Right}
+			} else if cached_dir.x < -0.18 {
+				buttons = {.Left}
+			}
+			handled_pilot = true
+		} else if cached_dir.y < -0.35 {
+			eff_macro = .Jump_Jet_Right if cached_dir.x >= 0 else .Jump_Jet_Left
+		} else {
+			eff_macro = .Skim_Backflip_Right if cached_dir.x >= 0 else .Skim_Backflip_Left
+		}
 	case .Pilot_BHop:
 		if cached_dir.y > 0.65 && abs(cached_dir.x) < 0.48 {
 			if cached_dir.x > 0.18 {
@@ -188,6 +331,8 @@ macro_command :: proc(
 		if cached_dir.y < -0.18 {
 			if abs(cached_dir.x) < 0.25 {
 				eff_macro = .Jet_Feather_Up
+			} else if cached_dir.y < -0.52 {
+				eff_macro = .Power_Climb_Right if cached_dir.x >= 0 else .Power_Climb_Left
 			} else {
 				eff_macro = .Jump_Jet_Right if cached_dir.x >= 0 else .Jump_Jet_Left
 			}
@@ -205,13 +350,13 @@ macro_command :: proc(
 		}
 		handled_pilot = true
 	case .Backflip_Delay_Left:
-		eff_macro = .Run_Left if step_t < 8 else .Backflip_Left
+		eff_macro = .Run_Left if local_t < 8 else .Backflip_Left
 	case .Backflip_Delay_Right:
-		eff_macro = .Run_Right if step_t < 8 else .Backflip_Right
+		eff_macro = .Run_Right if local_t < 8 else .Backflip_Right
 	case .Backflip_Delay16_Left:
-		eff_macro = .Run_Left if step_t < 16 else .Backflip_Left
+		eff_macro = .Run_Left if local_t < 16 else .Backflip_Left
 	case .Backflip_Delay16_Right:
-		eff_macro = .Run_Right if step_t < 16 else .Backflip_Right
+		eff_macro = .Run_Right if local_t < 16 else .Backflip_Right
 	}
 
 	if !handled_pilot {
@@ -274,6 +419,122 @@ macro_command :: proc(
 			} else {
 				buttons = {.Right}
 			}
+		case .Skim_Backflip_Left:
+			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 6 {
+				buttons = {.Left, .Jump}
+				aim = pos + {-200.0, 0}
+			} else if s.pose.legs.id == .Jump_Side {
+				buttons = {.Left, .Right, .Jet}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.pose.legs.id == .Roll_Back {
+				buttons = {.Left}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.body.on_ground {
+				buttons = {.Left, .Jump}
+				aim = pos + {-200.0, 0}
+			} else {
+				buttons = {.Left}
+			}
+		case .Skim_Backflip_Right:
+			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 6 {
+				buttons = {.Right, .Jump}
+				aim = pos + {200.0, 0}
+			} else if s.pose.legs.id == .Jump_Side {
+				buttons = {.Left, .Right, .Jet}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.pose.legs.id == .Roll_Back {
+				buttons = {.Right}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.body.on_ground {
+				buttons = {.Right, .Jump}
+				aim = pos + {200.0, 0}
+			} else {
+				buttons = {.Right}
+			}
+		case .Roll_Vault_Left:
+			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 11 {
+				buttons = {.Left, .Jump}
+				aim = pos + {-200.0, 0}
+			} else if s.pose.legs.id == .Jump_Side {
+				buttons = {.Left, .Right, .Jet}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.pose.legs.id == .Roll_Back {
+				if s.pose.legs.frame >= 2 && s.pose.legs.frame <= 7 {
+					buttons = {.Left, .Jump}
+				} else {
+					buttons = {.Left}
+				}
+				aim = pos + {200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.body.on_ground {
+				buttons = {.Left, .Jump}
+				aim = pos + {-200.0, 0}
+			} else {
+				buttons = {.Left}
+			}
+		case .Roll_Vault_Right:
+			if s.pose.legs.id == .Jump_Side && s.pose.legs.frame < 11 {
+				buttons = {.Right, .Jump}
+				aim = pos + {200.0, 0}
+			} else if s.pose.legs.id == .Jump_Side {
+				buttons = {.Left, .Right, .Jet}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.pose.legs.id == .Roll_Back {
+				if s.pose.legs.frame >= 2 && s.pose.legs.frame <= 7 {
+					buttons = {.Right, .Jump}
+				} else {
+					buttons = {.Right}
+				}
+				aim = pos + {-200.0, 0}
+				aim_lock = true
+				aim_lock_strict = true
+			} else if s.body.on_ground {
+				buttons = {.Right, .Jump}
+				aim = pos + {200.0, 0}
+			} else {
+				buttons = {.Right}
+			}
+		case .Vault_Jump_Left:
+			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+				buttons = {.Jump}
+			} else {
+				buttons = {.Left}
+			}
+		case .Vault_Jump_Right:
+			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+				buttons = {.Jump}
+			} else {
+				buttons = {.Right}
+			}
+		case .Power_Climb_Left:
+			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+				buttons = {.Jump}
+			} else if s.body.jet_fuel > 0 {
+				buttons = {.Left, .Jet}
+			} else {
+				buttons = {.Left}
+			}
+		case .Power_Climb_Right:
+			if s.body.on_ground || (s.pose.legs.id == .Jump && s.pose.legs.frame <= 14) {
+				buttons = {.Jump}
+			} else if s.body.jet_fuel > 0 {
+				buttons = {.Right, .Jet}
+			} else {
+				buttons = {.Right}
+			}
 		case .Jump_Jet_Left:
 			if s.body.on_ground || (s.pose.legs.id == .Jump_Side && s.pose.legs.frame <= 11) {
 				buttons = {.Left, .Jump}
@@ -293,7 +554,7 @@ macro_command :: proc(
 		case .Hover_Jet_Left:
 			if s.body.on_ground {
 				buttons = {.Left, .Jump}
-			} else if ((step_t / 5) & 1) == 0 && s.body.jet_fuel > 8 {
+			} else if ((local_t / 5) & 1) == 0 && s.body.jet_fuel > 8 {
 				buttons = {.Left, .Jet}
 			} else {
 				buttons = {.Left}
@@ -301,7 +562,7 @@ macro_command :: proc(
 		case .Hover_Jet_Right:
 			if s.body.on_ground {
 				buttons = {.Right, .Jump}
-			} else if ((step_t / 5) & 1) == 0 && s.body.jet_fuel > 8 {
+			} else if ((local_t / 5) & 1) == 0 && s.body.jet_fuel > 8 {
 				buttons = {.Right, .Jet}
 			} else {
 				buttons = {.Right}
@@ -310,6 +571,15 @@ macro_command :: proc(
 			buttons = {.Left, .Jet} if s.body.jet_fuel > 0 else {.Left}
 		case .Jet_Right:
 			buttons = {.Right, .Jet} if s.body.jet_fuel > 0 else {.Right}
+		case .Jet_Burst_Up:
+			dx := order.goal_pos.x - pos.x
+			if local_t < 10 && s.body.jet_fuel > 0 {
+				if dx < -10.0 do buttons += {.Left}
+				if dx > 10.0 do buttons += {.Right}
+				buttons += {.Jet}
+			} else {
+				buttons = {.Right} if dx >= 0 else {.Left}
+			}
 		case .Jet_Feather_Up:
 			dx := order.goal_pos.x - pos.x
 			if dx < -8.0 {
@@ -506,15 +776,16 @@ eval_terminal :: proc(
 			score += order.urgency * (f32(touch_tick) - 120.0 - escape_delta) - 1.50 * esc_vel
 		}
 	} else if touched_goal && !order.hold_ground {
-		score += order.urgency * f32(touch_tick)
+		bonus: f32 = 8.0 if (order.carrying_flag || order.role == .Retriever) else 0.0
+		score += order.urgency * f32(touch_tick) - bonus
 	} else {
 		field_ticks := nav_travel_ticks(b, order.field_idx, end_pos, order.carrying_flag)
 		euclid_ticks := dist_goal * (1.0 / 4.5)
 
 		rem_ticks: f32
 		if order.goal_kind == .Hold_Point {
-			rem_ticks = euclid_ticks if dist_goal < 140.0 else field_ticks
-		} else if dist_goal < 96.0 {
+			rem_ticks = euclid_ticks if dist_goal < 220.0 else field_ticks
+		} else if dist_goal < 96.0 && field_ticks <= euclid_ticks * 1.70 + 8.0 {
 			alpha := dist_goal * (1.0 / 96.0)
 			rem_ticks = alpha * field_ticks + (1.0 - alpha) * euclid_ticks
 		} else {
@@ -598,7 +869,7 @@ eval_terminal :: proc(
 @(private = "file")
 save_best_candidate :: proc(
 	n: ^Nav_State,
-	horizon: i32,
+	cand_len: i32,
 	num_ckpts: i32,
 	best_score: ^f32,
 	best_valid: ^bool,
@@ -611,7 +882,7 @@ save_best_candidate :: proc(
 		best_score^ = cand_score
 		best_hurt^ = cand_hurt
 		n.best_plan_buf = n.cand_plan_buf
-		n.best_plan_buf.len = horizon
+		n.best_plan_buf.len = cand_len
 		for c in i32(0) ..< num_ckpts {
 			n.best_snaps[c] = n.cand_snaps[c]
 			n.best_ckpts[c] = n.cand_ckpts[c]
@@ -656,55 +927,18 @@ nav_plan_move :: proc(
 	is_stuck := p.stuck_ticks >= 14
 
 	// -------------------------------------------------------------------------
-	// Fast On-Plan Warm-Start Reuse (1 sim_step on non-replan ticks!)
+	// Continuous Per-Tick Receding-Horizon Trajectory Optimizer (H = 80 / 64 / 40)
 	// -------------------------------------------------------------------------
-	if !is_stuck &&
-	   p.age < p.len - 20 &&
-	   p.life == me.vitals.life &&
-	   p.field_idx == order.field_idx &&
-	   utils.length(me.body.pos - p.exp_pos[p.age]) < 2.2 &&
-	   utils.length(order.goal_pos - p.goal_pos) < 16.0 &&
-	   b.threat.hazard_count == 0 &&
-	   (!combat_active || !p.aim_stricts[p.age]) &&
-	   !need_crouch_law &&
-	   (int(g.world.tick) + int(slot)) % 6 != 0 {
-		idx := p.age
-		step_aim := hint.combat_aim if (combat_active && !p.aim_stricts[idx]) else p.aims[idx]
-		step_lock := false if (combat_active && !p.aim_stricts[idx]) else p.aim_locks[idx]
-		step_strict := p.aim_stricts[idx]
+	prev_rem := p.len - p.age
+	prev_ok := p.life == me.vitals.life && p.field_idx == order.field_idx && prev_rem >= 1
+	pos_err := utils.length(me.body.pos - p.exp_pos[p.age]) if (prev_ok && p.age >= 0 && p.age < NAV_PLAN_MAX_LEN) else f32(999.0)
+	goal_shift := utils.length(order.goal_pos - p.goal_pos) if prev_ok else f32(999.0)
 
-		lib.sim_load(sim, &g.world, slot)
-		cmd := game.Command {
-			sequence = me.controls.sequence + 1,
-			buttons  = p.btns[idx],
-			aim      = step_aim,
-		}
-		lib.sim_step(sim, &g.resources, slot, cmd)
-		if !sim.died && !sim.lost && sim.hurt <= 0.1 {
-			s_after := &sim.world.soldiers[slot]
-			p.age += 1
-			return Move_Plan {
-				buttons         = p.btns[idx],
-				aim_lock        = step_lock,
-				aim_lock_strict = step_strict,
-				locked_aim      = step_aim,
-				next_pos        = s_after.body.pos,
-				next_vel        = s_after.body.velocity,
-				steps_spent     = 1,
-				expected_hurt   = sim.hurt,
-			}
-		}
-	}
-
-	// -------------------------------------------------------------------------
-	// Full Receding-Horizon Trajectory Optimizer (H = 80 / 56 / 32)
-	// -------------------------------------------------------------------------
 	horizon := i32(80)
-	if order.step_budget < 950 {
-		horizon = 56
-	}
-	if order.step_budget < 480 {
-		horizon = 32
+	if order.step_budget < 420 {
+		horizon = 40
+	} else if order.step_budget < 680 {
+		horizon = 64
 	}
 	if horizon > NAV_PLAN_MAX_LEN do horizon = NAV_PLAN_MAX_LEN
 	num_ckpts := min((horizon + 7) / 8, i32(NAV_MAX_CKPTS))
@@ -716,7 +950,8 @@ nav_plan_move :: proc(
 	ours := lib.flag_of(&g.world, b.team)
 	own_base := lib.base_of(g, b.team)
 	score_cap_check := order.carrying_flag && ours.home && ours.found
-	grab_escape := !order.carrying_flag && !order.hold_ground && order.role == .Breaker
+	grab_escape := !order.carrying_flag && !order.hold_ground && order.role == .Breaker && order.goal_kind != .Hold_Point
+	need_flag_touch := order.goal_kind != .Hold_Point && (grab_escape || order.role == .Retriever)
 	base_esc_ticks := f32(0.0)
 	if grab_escape {
 		base_esc_ticks = nav_travel_ticks(b, FIELD_OWN_BASE_FLAGGER, order.goal_pos, true)
@@ -725,8 +960,9 @@ nav_plan_move :: proc(
 		}
 	}
 
-	hazard_pos, has_hazard := nearest_hazard_pos(b, me.body.pos)
-	goal_touch_rad := max(order.goal_radius, 14.0)
+	hazard_pos, has_hazard, has_blast := nearest_hazard_pos(b, me.body.pos)
+	goal_touch_rad := max(order.goal_radius, 8.0)
+	dist_now := utils.length(me.body.pos - order.goal_pos)
 	descent := field_descent_dir(b, order.field_idx, me.body.pos, order.goal_pos, order.carrying_flag)
 	pilot_cont: Nav_Macro = .Pilot_Backflip if (!combat_active || order.carrying_flag) else .Pilot_BHop
 
@@ -736,12 +972,9 @@ nav_plan_move :: proc(
 	best_hurt := f32(0.0)
 
 	// -------------------------------------------------------------------------
-	// Step A: Evaluate shifted previous plan first (preserves multi-tick combos)
+	// Step A: Evaluate shifted previous plan first (every tick when prev_ok)
 	// -------------------------------------------------------------------------
-	prev_rem := p.len - p.age
-	if p.life == me.vitals.life &&
-	   p.field_idx == order.field_idx &&
-	   prev_rem >= 8 &&
+	if prev_ok &&
 	   steps_spent + horizon <= order.step_budget &&
 	   (order.hard_stop_fuel <= 0 || lib.instructions_left() > order.hard_stop_fuel) {
 		lib.sim_restore(sim, slot, &root_snap)
@@ -750,6 +983,7 @@ nav_plan_move :: proc(
 		h_cost := f32(0.0)
 		touched := false
 		t_touch := horizon
+		cand_len := horizon
 		cached_dir := descent
 
 		for t in i32(0) ..< horizon {
@@ -772,7 +1006,7 @@ nav_plan_move :: proc(
 				if (t & 3) == 0 || t == t_touch {
 					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s.body.pos, own_base, true)
 				}
-				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, s, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, s, t - t_touch, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			} else if t < prev_rem {
 				src := p.age + t
 				btns = p.btns[src]
@@ -787,7 +1021,7 @@ nav_plan_move :: proc(
 				if (t & 3) == 0 || t == prev_rem {
 					cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
 				}
-				btns, aim, a_lock, a_strict = macro_command(pilot_cont, s, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+				btns, aim, a_lock, a_strict = macro_command(pilot_cont, s, t - prev_rem, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			}
 
 			n.cand_plan_buf.btns[t] = btns
@@ -827,12 +1061,13 @@ nav_plan_move :: proc(
 				break
 			}
 			h_cost += eval_tick_hazards(b, s_after.body.pos, s_after.controls.stance, t + 1, hint)
-			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, goal_touch_rad, t + 1) {
+			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
 				if grab_escape {
 					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s_after.body.pos, own_base, true)
 				} else if !order.hold_ground {
+					cand_len = t + 1
 					for fill in t + 1 ..< horizon {
 						n.cand_plan_buf.btns[fill] = {}
 						n.cand_plan_buf.aims[fill] = aim
@@ -854,34 +1089,47 @@ nav_plan_move :: proc(
 				sim.hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
 				base_esc_ticks, dead_after_grab,
 			)
-			save_best_candidate(n, horizon, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
+			save_best_candidate(n, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
 		}
 	}
 
 	// -------------------------------------------------------------------------
-	// Step B: Full 15 high-value candidates (+ Crouch_Hold when holding), no truncation
+	// Step B: Local-Blast full_replan + Lean 11-Seed Cold / 2-Seed Warm
 	// -------------------------------------------------------------------------
-	step_b: [16]Nav_Macro
-	step_b_count := i32(15)
-	if descent.x >= 0 {
-		step_b = {
-			.Pilot_Backflip, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
-			.Backflip_Right, .Backflip_Delay_Right, .Backflip_Delay16_Right,
-			.BHop_Right, .Jump_Jet_Right, .Hover_Jet_Right, .Jet_Right, .Jet_Feather_Up,
-			.Micro_Snap, .Dodge_Away, .Backflip_Left,
-			.Crouch_Hold,
+	slot_idx := max(i32(0), b.macro.slot_index[slot])
+	periodic_seed := ((i32(g.world.tick) + slot_idx * 4) % 12) == 0
+	full_replan := !best_valid || is_stuck || pos_err > 4.0 || goal_shift > 28.0 || need_crouch_law || has_blast || periodic_seed
+
+	step_b: [12]Nav_Macro
+	step_b_count: i32
+	if full_replan {
+		step_b_count = 11
+		if descent.x >= 0 {
+			s9: Nav_Macro = .Dodge_Away if has_hazard else .Hover_Jet_Right
+			s10: Nav_Macro = .Micro_Snap if dist_now < 110.0 else (.Power_Climb_Left if is_stuck else .Run_Right)
+			step_b = {
+				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
+				.Backflip_Right, .Skim_Backflip_Right, .Power_Climb_Right, .Jump_Jet_Right,
+				s9, s10,
+				.Crouch_Hold,
+			}
+		} else {
+			s9: Nav_Macro = .Dodge_Away if has_hazard else .Hover_Jet_Left
+			s10: Nav_Macro = .Micro_Snap if dist_now < 110.0 else (.Power_Climb_Right if is_stuck else .Run_Left)
+			step_b = {
+				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
+				.Backflip_Left, .Skim_Backflip_Left, .Power_Climb_Left, .Jump_Jet_Left,
+				s9, s10,
+				.Crouch_Hold,
+			}
+		}
+		if order.hold_ground || order.prefer_crouch || need_crouch_law {
+			step_b_count = 12
 		}
 	} else {
-		step_b = {
-			.Pilot_Backflip, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
-			.Backflip_Left, .Backflip_Delay_Left, .Backflip_Delay16_Left,
-			.BHop_Left, .Jump_Jet_Left, .Hover_Jet_Left, .Jet_Left, .Jet_Feather_Up,
-			.Micro_Snap, .Dodge_Away, .Backflip_Right,
-			.Crouch_Hold,
-		}
-	}
-	if order.hold_ground || order.prefer_crouch || (hint != nil && hint.active && hint.must_ground_crouch) {
-		step_b_count = 16
+		step_b_count = 2
+		step_b[0] = pilot_cont
+		step_b[1] = .Micro_Snap if dist_now < 90.0 else .Pilot_Skim
 	}
 
 	for mi in i32(0) ..< step_b_count {
@@ -898,6 +1146,7 @@ nav_plan_move :: proc(
 		h_cost := f32(0.0)
 		touched := false
 		t_touch := horizon
+		cand_len := horizon
 
 		for t in i32(0) ..< horizon {
 			if (t & 7) == 0 {
@@ -912,16 +1161,18 @@ nav_plan_move :: proc(
 			n.cand_plan_buf.exp_pos[t] = s.body.pos
 
 			step_macro := macro
+			local_t := t
 			if touched && grab_escape {
 				step_macro = .Pilot_Backflip
-				if (t & 3) == 0 {
+				local_t = t - t_touch
+				if (t & 3) == 0 || t == t_touch {
 					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s.body.pos, own_base, true)
 				}
 			} else if pilot_mode && t > 0 && (t & 3) == 0 {
 				cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
 			}
 
-			btns, aim, a_lock, a_strict := macro_command(step_macro, s, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+			btns, aim, a_lock, a_strict := macro_command(step_macro, s, local_t, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			n.cand_plan_buf.btns[t] = btns
 			n.cand_plan_buf.aims[t] = aim
 			n.cand_plan_buf.aim_locks[t] = a_lock
@@ -959,12 +1210,13 @@ nav_plan_move :: proc(
 				break
 			}
 			h_cost += eval_tick_hazards(b, s_after.body.pos, s_after.controls.stance, t + 1, hint)
-			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, goal_touch_rad, t + 1) {
+			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
 				if grab_escape {
 					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s_after.body.pos, own_base, true)
 				} else if !order.hold_ground {
+					cand_len = t + 1
 					for fill in t + 1 ..< horizon {
 						n.cand_plan_buf.btns[fill] = {}
 						n.cand_plan_buf.aims[fill] = aim
@@ -987,60 +1239,79 @@ nav_plan_move :: proc(
 			sim.hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
 			base_esc_ticks, dead_after_grab,
 		)
-		save_best_candidate(n, horizon, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
+		save_best_candidate(n, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
 	}
 
 	// -------------------------------------------------------------------------
-	// Step C: Focused 12-entry directional mutation pool from best_snaps[k]
+	// Step C: Fine-Grained 6..32t Checkpoint-Local Mutations + Dual Safe-Splice / Pilot Tail
 	// -------------------------------------------------------------------------
-	dir_pool: [12]Nav_Macro
-	dist_to_goal_now := utils.length(me.body.pos - order.goal_pos)
-	if descent.x >= 0 {
-		extra: Nav_Macro = .Backflip_Left
-		if is_stuck {
-			extra = .Jump_Jet_Left
-		} else if has_hazard {
-			extra = .Dodge_Away
-		} else if dist_to_goal_now < 95.0 {
-			extra = .Micro_Snap
-		}
-		dir_pool = {
-			.Pilot_Backflip, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
-			.Backflip_Right, .Backflip_Delay_Right, .Backflip_Delay16_Right,
-			.BHop_Right, .Jump_Jet_Right, .Hover_Jet_Right, .Jet_Feather_Up, extra,
-		}
-	} else {
-		extra: Nav_Macro = .Backflip_Right
-		if is_stuck {
-			extra = .Jump_Jet_Right
-		} else if has_hazard {
-			extra = .Dodge_Away
-		} else if dist_to_goal_now < 95.0 {
-			extra = .Micro_Snap
-		}
-		dir_pool = {
-			.Pilot_Backflip, .Pilot_BHop, .Pilot_Climb_Jet, .Pilot_Run_Drop,
-			.Backflip_Left, .Backflip_Delay_Left, .Backflip_Delay16_Left,
-			.BHop_Left, .Jump_Jet_Left, .Hover_Jet_Left, .Jet_Feather_Up, extra,
-		}
-	}
-
-	max_mut_ck := min(i32(6), num_ckpts)
+	DUR_CHOICES := [6]i32{6, 8, 12, 16, 24, 32}
+	max_mut_ck := min(i32(7), num_ckpts)
 	mut_iters := i32(0)
-	for best_valid && mut_iters < 52 && steps_spent + 24 <= order.step_budget {
+	for best_valid && mut_iters < 96 && steps_spent + 16 <= order.step_budget {
 		if order.hard_stop_fuel > 0 && lib.instructions_left() <= order.hard_stop_fuel do break
+
+		ck: i32
+		if (mut_iters & 1) == 0 {
+			ck = rng_int(&b.rng, min(i32(3), max_mut_ck))
+		} else {
+			ck = rng_int(&b.rng, max_mut_ck)
+		}
 		mut_iters += 1
 
-		ck := rng_int(&b.rng, max_mut_ck)
 		t0 := ck * 8
 		rem := horizon - t0
 		if rem < 16 || steps_spent + rem > order.step_budget do continue
-		if n.best_ckpts[ck].hazard_cost >= 1e5 do continue
-		if n.best_ckpts[ck].touched_goal && !order.hold_ground && !grab_escape do continue
+		meta := n.best_ckpts[ck]
+		if meta.hazard_cost >= 1e5 do continue
+		if meta.touched_goal && !order.hold_ground && !grab_escape do continue
 
-		mut_macro := dir_pool[rng_int(&b.rng, i32(len(dir_pool)))]
+		ck_pos := n.best_snaps[ck].soldier.body.pos
+		ck_dir: Vec2
+		if meta.touched_goal && grab_escape {
+			ck_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, ck_pos, own_base, true)
+		} else {
+			ck_dir = field_descent_dir(b, order.field_idx, ck_pos, order.goal_pos, order.carrying_flag)
+		}
+
+		ck_right := ck_dir.x >= 0
+		ck_extra: Nav_Macro
+		if has_hazard {
+			ck_extra = .Dodge_Away
+		} else if utils.length(ck_pos - order.goal_pos) < 95.0 {
+			ck_extra = .Micro_Snap
+		} else if ck_dir.y > 0.55 {
+			ck_extra = .Idle_Stand
+		} else if is_stuck {
+			ck_extra = .Power_Climb_Left if ck_right else .Power_Climb_Right
+		} else {
+			ck_extra = .Skim_Backflip_Left if ck_right else .Skim_Backflip_Right
+		}
+		ck_pilot_alt: Nav_Macro = .Pilot_Climb_Jet if ck_dir.y < -0.15 else .Pilot_Run_Drop
+
+		ck_pool: [14]Nav_Macro
+		if ck_right {
+			ck_pool = {
+				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, ck_pilot_alt,
+				.Backflip_Right, .Skim_Backflip_Right, .Backflip_Delay_Right, .BHop_Right,
+				.Power_Climb_Right, .Vault_Jump_Right, .Jump_Jet_Right, .Hover_Jet_Right,
+				.Run_Right, ck_extra,
+			}
+		} else {
+			ck_pool = {
+				.Pilot_Backflip, .Pilot_Skim, .Pilot_BHop, ck_pilot_alt,
+				.Backflip_Left, .Skim_Backflip_Left, .Backflip_Delay_Left, .BHop_Left,
+				.Power_Climb_Left, .Vault_Jump_Left, .Jump_Jet_Left, .Hover_Jet_Left,
+				.Run_Left, ck_extra,
+			}
+		}
+
+		mut_macro := ck_pool[rng_int(&b.rng, i32(len(ck_pool)))]
 		mut_is_pilot := is_pilot_macro(mut_macro)
-		dur := i32(16) + rng_int(&b.rng, 3) * 8
+		dur := DUR_CHOICES[rng_int(&b.rng, 6)]
+		if mut_macro == .Vault_Jump_Left || mut_macro == .Vault_Jump_Right || mut_macro == .Power_Climb_Left || mut_macro == .Power_Climb_Right {
+			if dur < 18 do dur = 18
+		}
 		t_end_mut := min(t0 + dur, horizon)
 
 		for i in i32(0) ..< t0 {
@@ -1060,16 +1331,17 @@ nav_plan_move :: proc(
 		}
 
 		lib.sim_restore(sim, slot, &n.best_snaps[ck])
-		meta := n.best_ckpts[ck]
 		h_cost := meta.hazard_cost
 		touched := meta.touched_goal
 		t_touch := meta.touch_tick
+		cand_len := horizon
 		dead_or_lost := false
 		dead_after_grab := false
-		cached_dir := descent
-		if touched && grab_escape {
-			cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, sim.world.soldiers[slot].body.pos, own_base, true)
-		}
+		cached_dir := ck_dir
+
+		use_plan_tail := (t_end_mut + 6 < n.best_plan_buf.len) && !(touched && grab_escape) && (rng_int(&b.rng, 3) == 0)
+		tail_pilot: Nav_Macro = .Pilot_Skim if (rng_int(&b.rng, 4) == 0 && (!combat_active || order.carrying_flag)) else pilot_cont
+		tail_dir_valid := false
 
 		for t in t0 ..< horizon {
 			if (t & 7) == 0 {
@@ -1083,20 +1355,46 @@ nav_plan_move :: proc(
 			s := &sim.world.soldiers[slot]
 			n.cand_plan_buf.exp_pos[t] = s.body.pos
 
-			active_macro: Nav_Macro
+			btns: game.Buttons
+			aim: Vec2
+			a_lock, a_strict: bool
+
 			if touched && grab_escape {
-				active_macro = .Pilot_Backflip
-				if t == t0 || (t & 3) == 0 {
+				if t == t0 || t == t_touch || (t & 3) == 0 {
 					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s.body.pos, own_base, true)
 				}
-			} else {
-				active_macro = mut_macro if t < t_end_mut else pilot_cont
-				if (t >= t_end_mut || mut_is_pilot) && (t == t0 || t == t_end_mut || (t & 3) == 0) {
+				btns, aim, a_lock, a_strict = macro_command(.Pilot_Backflip, s, t - t_touch, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+			} else if t < t_end_mut {
+				if mut_is_pilot && t > t0 && (t & 3) == 0 {
 					cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
+				}
+				btns, aim, a_lock, a_strict = macro_command(mut_macro, s, t - t0, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
+			} else {
+				replayed := false
+				if use_plan_tail && t < n.best_plan_buf.len {
+					if !n.best_plan_buf.aim_stricts[t] || s.pose.legs.id == .Jump_Side || s.pose.legs.id == .Roll_Back {
+						btns = n.best_plan_buf.btns[t]
+						aim = n.best_plan_buf.aims[t]
+						a_lock = n.best_plan_buf.aim_locks[t]
+						a_strict = n.best_plan_buf.aim_stricts[t]
+						if combat_active && t < 16 && !a_strict {
+							aim = hint.combat_aim
+							a_lock = false
+						}
+						replayed = true
+					} else {
+						use_plan_tail = false
+					}
+				}
+				if !replayed {
+					if !tail_dir_valid || (t & 3) == 0 {
+						cached_dir = field_descent_dir(b, order.field_idx, s.body.pos, order.goal_pos, order.carrying_flag)
+						tail_dir_valid = true
+					}
+					btns, aim, a_lock, a_strict = macro_command(tail_pilot, s, t - t_end_mut, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
 				}
 			}
 
-			btns, aim, a_lock, a_strict := macro_command(active_macro, s, t, sim.world.tick, order, hint, cached_dir, hazard_pos, has_hazard)
 			n.cand_plan_buf.btns[t] = btns
 			n.cand_plan_buf.aims[t] = aim
 			n.cand_plan_buf.aim_locks[t] = a_lock
@@ -1134,12 +1432,13 @@ nav_plan_move :: proc(
 				break
 			}
 			h_cost += eval_tick_hazards(b, s_after.body.pos, s_after.controls.stance, t + 1, hint)
-			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, goal_touch_rad, t + 1) {
+			if !touched && check_goal_arrived(g, s_after, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
 				if grab_escape {
 					cached_dir = field_descent_dir(b, FIELD_OWN_BASE_FLAGGER, s_after.body.pos, own_base, true)
 				} else if !order.hold_ground {
+					cand_len = t + 1
 					for fill in t + 1 ..< horizon {
 						n.cand_plan_buf.btns[fill] = {}
 						n.cand_plan_buf.aims[fill] = aim
@@ -1162,7 +1461,7 @@ nav_plan_move :: proc(
 			sim.hurt, h_cost, touched, t_touch, horizon, grab_escape, own_base,
 			base_esc_ticks, dead_after_grab,
 		)
-		save_best_candidate(n, horizon, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
+		save_best_candidate(n, cand_len, num_ckpts, &best_score, &best_valid, &best_hurt, sc, sim.hurt)
 	}
 
 	if !best_valid {
@@ -1171,8 +1470,7 @@ nav_plan_move :: proc(
 		return plan
 	}
 
-	// Persist winning plan for receding-horizon warm-start (preserving stuck tracker!)
-	n.best_plan_buf.len = horizon
+	// Persist winning plan for receding-horizon warm-start (preserving cand_len & stuck tracker!)
 	n.best_plan_buf.age = 1
 	n.best_plan_buf.goal_pos = order.goal_pos
 	n.best_plan_buf.field_idx = order.field_idx
