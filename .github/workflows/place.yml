@@ -38,9 +38,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # the official release (it needs the token to download it; without one the action builds
+      # Odin itself against LLVM 18, whose modules cost the bots three to four times as much)
       - uses: laytan/setup-odin@v2
         with:
           release: dev-2026-09
+          token: ${{ github.token }}
+          llvm-version: 20
       - name: toolchain and house bots
         run: tools/ci-build.sh setup && tools/ci-build.sh house
       - name: place

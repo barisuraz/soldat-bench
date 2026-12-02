@@ -26,6 +26,11 @@ setup() {
     bash "$ROOT/runner/setup-odin.sh" "$o" "$FLAGRUN_ODIN_ROOT"
   fi
   "$FLAGRUN_ODIN_ROOT/odin" version
+  # the website's modules are built with LLVM 20 (Odin's dev-2026-09 release): an Odin built
+  # against an older LLVM makes modules that cost far more instructions, and the bots run out
+  local llvm; llvm="$("$FLAGRUN_ODIN_ROOT/odin" report 2>/dev/null | sed -n 's/.*Backend: *LLVM \([0-9][0-9]*\).*/\1/p' | head -1)"
+  echo "LLVM ${llvm:-unknown}"
+  [ "${llvm:-0}" -ge 20 ] || { echo "this Odin is built with LLVM ${llvm:-unknown}: use the dev-2026-09 release (LLVM 20)" >&2; exit 1; }
 }
 case "${1:-}" in
   setup) setup ;;

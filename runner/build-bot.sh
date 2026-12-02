@@ -88,12 +88,17 @@ errors() {
     -e "s#$WORK/#build/#g" >&2
 }
 
+# The WebAssembly features, named rather than left to the LLVM Odin was built with: without
+# bulk-memory (LLVM 18's default) every copy and fill is a loop the meter charges instruction by
+# instruction, and a bot that copies the game world to look ahead costs three to four times as much
+ODIN_FEATURES="bulk-memory,nontrapping-fptoint,sign-ext,mutable-globals,multivalue,reference-types"
 say "compile"
 [ -d "$ROOT/game/core/game" ] || die "build-bot.sh:1:1: no game source at $ROOT/game/core (set FLAGRUN_ROOT)"
 cd "$WORK"
 ODIN_ROOT="$OR" PATH="$W/bin:$PATH" "$OR/odin" build "$WORK/main" \
   "-collection:sr=$ROOT/game" "-collection:sdk=$ROOT/sdk" "-collection:botsrc=$WORK/botsrc" \
   -define:GAME_COMMIT="$COMMIT" -o:speed -target:wasi_wasm32 -build-mode:obj \
+  -target-features:"$ODIN_FEATURES" \
   -out:"$WORK/bot.o" > "$WORK/odin.log" 2>&1
 code=$?
 if [ $code -ne 0 ] || [ ! -f "$WORK/bot.o" ]; then

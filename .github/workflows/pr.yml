@@ -47,9 +47,13 @@ jobs:
             mkdir -p "trusted/$(dirname "$f")"; cp -R "pr/$f" "trusted/$f"; echo "$f" >> folders.txt
           done
           touch folders.txt
+      # the official release (it needs the token to download it; without one the action builds
+      # Odin itself against LLVM 18, whose modules cost the bots three to four times as much)
       - uses: laytan/setup-odin@v2
         with:
           release: dev-2026-09
+          token: ${{ github.token }}
+          llvm-version: 20
       - name: toolchain (wasi-sdk 34, binaryen 133, Odin's WASI root)
         run: trusted/tools/ci-build.sh setup
       - name: native build (as contributors build it)
