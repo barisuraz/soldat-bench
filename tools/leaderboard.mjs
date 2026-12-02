@@ -27,7 +27,6 @@ if (existsSync(res)) for (const login of readdirSync(res)) for (const f of readd
     scale: onTop ? 'top' : 'bottom',
     rating: onTop ? top.rating : (bottom?.rating ?? null),
     low: onTop ? top.low : bottom?.low, high: onTop ? top.high : bottom?.high,
-    beaten: Object.entries(r.anchors || {}).filter(([, a]) => a.verdict === 'beaten').map(([k]) => k),
     matches: r.matches, placed: r.date, commit: m.commit ?? '',
     module: `modules/${login}/${f.replace(/\.json$/, '.wasm')}`,
     source: repo && m.commit ? `https://github.com/${repo}/tree/${m.commit}/bots/${login}/${f.replace(/\.json$/, '')}` : '',
