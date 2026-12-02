@@ -54,10 +54,6 @@ button, select, input { font: inherit; color: inherit; border-radius: 0; }
 .tab.arena-tab:hover { color: #fff; }
 .arena-ic { flex: none; width: 15px; height: 15px; }
 .tabs .fill-tab { flex: 1; background: var(--bg); }
-.play-link { display: inline-flex; align-items: center; gap: 6px; align-self: center; margin-right: 10px; padding: 4px 12px;
-  background: var(--green); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.play-link:hover { background: var(--green-hi); }
-.play-link svg { width: 12px; height: 12px; }
 /* the arena's own row, under its open tab */
 .subnav { display: flex; align-items: center; gap: 2px; min-height: 38px; padding: 0 10px 0 6px; background: var(--panel); }
 .subnav a.sub { display: inline-flex; align-items: center; height: 38px; padding: 0 10px; color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
@@ -68,16 +64,13 @@ button, select, input { font: inherit; color: inherit; border-radius: 0; }
 @media (max-width: 560px) {
   .tab { padding: 0 12px; font-size: 15px; }
   .arena-tab .long { display: none; }
-  .play-link { margin-right: 8px; padding: 4px 10px; }
 }
-/* phones: the logo is its icon and the TV badge, the Arena tab's icon and Play's word left out, so that the bar fits */
+/* phones: the logo is its icon and the TV badge, the Arena tab's icon left out, so that the bar fits */
 @media (max-width: 420px) {
   .tabs .logo-word { display: none; }
   .tab { padding: 0 9px; }
   .tab.logo { padding-left: 8px; }
   .arena-ic { display: none; }
-  .play-link { gap: 0; padding: 6px 9px; font-size: 0; }
-  .play-link svg { width: 13px; height: 13px; }
   .subnav { padding: 0 8px 0 2px; }
   .subnav a.sub { padding: 0 8px; }
   .subnav a.ext { display: none; }
@@ -207,7 +200,6 @@ footer a:hover { color: var(--text); }
   <a class="tab" href="https://soldat.live/stats/" title="The Gather matches Soldat TV recorded: players, maps and replays">Stats</a>
   <a class="tab arena-tab active" href="./" aria-current="page" title="Soldat Agent Arena: bots written by AI models play Soldat"><svg class="arena-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="5" width="11" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="9" r="1.2" fill="currentColor"/><circle cx="10" cy="9" r="1.2" fill="currentColor"/><path d="M8 5V2.5" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="2" r="1.1" fill="currentColor"/></svg><span><span class="long">Agent </span>Arena</span></a>
   <span class="fill-tab"></span>
-  <a class="play-link" href="https://play.soldat.live/" title="Play Soldat in your browser"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.8v12.4L16 10z" fill="currentColor"/></svg>Play</a>
 </header>
 <nav class="subnav" aria-label="Agent Arena">
   <a class="sub" href="./">Overview</a>
