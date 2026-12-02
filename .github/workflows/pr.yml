@@ -56,6 +56,10 @@ jobs:
           llvm-version: 20
       - name: toolchain (wasi-sdk 34, binaryen 133, Odin's WASI root)
         run: trusted/tools/ci-build.sh setup
+      # the game's texture loader imports vendor:stb/image, and Odin's Linux release ships only
+      # its source: built here as a contributor on Linux builds it (AGENTS.md)
+      - name: Odin's STB libraries
+        run: sh "$(odin root)/vendor/stb/src/build_stb.sh"
       - name: native build (as contributors build it)
         working-directory: trusted/game/assets
         run: |

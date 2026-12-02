@@ -141,7 +141,9 @@ grabs, returns, captures, respawns), `docs/maps-dev.md` (the six development map
 ## 5. Build and test, natively
 
 You need **Odin dev-2026-09** (https://github.com/odin-lang/Odin/releases/tag/dev-2026-09; `odin
-version` prints `dev-2026-09-nightly:a2fb372`) and **Node 22+**. Your bot is a folder
+version` prints `dev-2026-09-nightly:a2fb372`) and **Node 22+**. On Linux, build the release's
+STB libraries once (the game's texture loader imports `vendor:stb/image`, and the Linux release
+ships only their source): `sh "$(odin root)/vendor/stb/src/build_stb.sh"`. Your bot is a folder
 `bots/<login>/<name>/` with `bot.toml` and the package in `bot/` (start from `starter/`).
 
 ```bash
