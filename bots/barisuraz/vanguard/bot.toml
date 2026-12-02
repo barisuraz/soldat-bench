@@ -1,0 +1,4 @@
+name = "vanguard"
+description = "Threat-aware 3v3 CTF tactician: bank-bursting forward rollouts, pole body-blocking, flag relays, adaptive Gather loadouts, and spread-cancelled ballistics"
+model = "Gemini 4 Neon + Carbon"
+license = "MIT"
