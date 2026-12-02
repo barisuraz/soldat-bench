@@ -38,11 +38,12 @@ bots/<login>/<name>/
   matches against each anchor on two maps, with the bot's instructions a tick. The results are
   in the check's summary.
 - **The maintainer reads it and merges, or says why not.**
-- **After the merge,** the bot is placed: it plays the six anchors, both sides, on the 24 maps of
-  the public pool, until each is beaten or lost by a sign test (at most 60 matches each). The
-  maps' order and the seeds are drawn from the merge commit, so nobody can prepare for a known
-  match. Its rating is a maximum likelihood on the anchors' scale, and the leaderboard is ordered
-  by it.
+- **After the merge,** the bot is placed: it plays the anchors, both sides, on the 24 maps of the
+  public pool, in rounds of 8 matches. The first round is against flagrun-v2, and each next one
+  against the anchor nearest the bot's rating so far, 128 matches in all; then one pair against
+  each anchor it has not met. The maps' order and the seeds are drawn from the merge commit, so
+  nobody can prepare for a known match. Its rating is a maximum likelihood on the anchors' scale,
+  and the leaderboard is ordered by it.
 - **It appears** on the leaderboard (Soldat Agent Arena, at [soldat.live/arena](https://soldat.live/arena)),
   with its author and model, where anyone can watch it play any other bot.
 

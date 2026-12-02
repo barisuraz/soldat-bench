@@ -57,9 +57,9 @@ export function verdict({ w, l }, alpha) {
 
 // The bot's rating on one scale from its matches against that scale's anchors: maximum
 // likelihood under Bradley-Terry (Elo's 400), draws counting half, with the 95 % interval
-// from the likelihood ratio. A result against every anchor of one kind (all wins) has no
-// maximum: the estimate is then a bound.
-export function rating(results, scale) {
+// from the likelihood ratio (`delta` 1.92; a wider one with a larger delta). A result against
+// every anchor of one kind (all wins) has no maximum: the estimate is then a bound.
+export function rating(results, scale, delta = 1.92) {
   const games = [];
   for (const a of ANCHORS) {
     if (a.scale !== scale) continue;
@@ -80,7 +80,7 @@ export function rating(results, scale) {
   let best = LO, bl = -Infinity;
   const v = [];
   for (let R = LO; R <= HI; R++) { const x = ll(R); v.push(x); if (x > bl) { bl = x; best = R; } }
-  const inside = v.map((x, i) => [LO + i, x]).filter(([, x]) => x >= bl - 1.92).map(([R]) => R);
+  const inside = v.map((x, i) => [LO + i, x]).filter(([, x]) => x >= bl - delta).map(([R]) => R);
   const lo = inside[0], hi = inside[inside.length - 1];
   const n = games.reduce((s, g) => s + g.w + g.d + g.l, 0);
   const out = { scale, zero: SCALES[scale], matches: n, rating: best, low: lo, high: hi };
@@ -198,13 +198,110 @@ export async function climb({ bot, game, pairs, maxPairs, alpha, pool, minutes =
   return out;
 }
 
+// The adaptive placement (the community placement's rule since 2 December 2026): one round of
+// `pairs` pairs at a time against the anchor nearest the bot's current estimate, until `budget`
+// matches are played or the 95 % interval on the bot's own scale is within ±`stop`; then one
+// pair against each anchor not played, a check that the ladder holds for this bot. A match
+// against an anchor far above or below the bot tells little, so the rounds go where they tell
+// the most: the rating is as precise as the climb's with about a quarter fewer matches, and every
+// placement has the same size (the climb's reached 360 matches for a bot near several anchors).
+// The next anchor is chosen with the two scales on one line, ROUTE_GAP assumed between the
+// bottom scale's top and the top scale's bottom: that only routes the matches. The ratings are
+// each scale's own (rating()), and the verdicts come from them: an anchor is beaten when the
+// bot's interval at VERDICT_DELTA (two-sided 0.002, the climb's one-sided 0.001) lies above its
+// rating, lost when it lies below. An anchor under the highest one beaten counts as beaten, and
+// one over the lowest one lost as lost, unless the bot's own record against it says otherwise:
+// then it is listed in `surprises`. The one thing known across the gap joins the verdicts:
+// flagrun-v2 swept fr-nav 36-0-0, so at the same likelihood ratio it is at least BRIDGE
+// above it (a bot just over flagrun-v2, with only a check pair against fr-nav, beats fr-nav).
+export const ROUTE_GAP = 600;
+export const VERDICT_DELTA = 4.77;
+const SWEEP = 36;
+export const BRIDGE = (() => { const p = Math.exp(-VERDICT_DELTA / SWEEP); return Math.round(400 * Math.log10(p / (1 - p))); })();
+
+export async function adapt({ bot, game, pairs = 4, budget = 128, stop = 50, pool, minutes = 10, log = () => {} }) {
+  const first = ANCHORS.findIndex((a) => a.scale === 'top');
+  const route = ANCHORS.map((a) => a.rating + (a.scale === 'top' ? ANCHORS[first - 1].rating + ROUTE_GAP - ANCHORS[first].rating : 0));
+  const state = Object.fromEntries(ANCHORS.map((a) => [a.name, { played: 0, results: [], sides: [] }]));
+  const play = (i, n) => {
+    const a = ANCHORS[i], s = state[a.name], jobs = [];
+    for (let k = s.played; k < s.played + n; k++) {
+      const { map, seed } = game(a.name, k);
+      for (const botAlpha of [true, false]) {
+        const m = botAlpha ? { a: bot, b: a.name, map, seed, minutes, aTrusted: false } : { a: a.name, b: bot, map, seed, minutes, bTrusted: false };
+        jobs.push(pool.run(m).then((r) => { s.results.push(r); s.sides.push(botAlpha); }));
+      }
+    }
+    s.played += n;
+    return jobs;
+  };
+  const tallies = () => Object.fromEntries(ANCHORS.map((a) => [a.name, tally(state[a.name].results, state[a.name].sides)]));
+  // the estimate on the routing line: its maximum, or which way it runs off (all wins, all losses)
+  const routeFit = (t) => {
+    const g = ANCHORS.map((a, k) => ({ r: route[k], ...t[a.name] })).filter((x) => x.w + x.d + x.l);
+    const LO = -1500, HI = 3500;
+    let best = LO, bl = -Infinity;
+    for (let R = LO; R <= HI; R += 5) {
+      let s = 0;
+      for (const x of g) {
+        const p = 1 / (1 + 10 ** ((x.r - R) / 400));
+        s += (x.w + x.d / 2) * Math.log(Math.max(p, 1e-300)) + (x.l + x.d / 2) * Math.log(Math.max(1 - p, 1e-300));
+      }
+      if (s > bl) { bl = s; best = R; }
+    }
+    return { est: best, edge: best >= HI - 5 ? 'up' : best <= LO + 5 ? 'down' : null };
+  };
+
+  let i = first, played = 0;
+  while (played + 2 * pairs <= budget) {
+    await Promise.all(play(i, pairs));
+    played += 2 * pairs;
+    const t = tallies(), a = ANCHORS[i];
+    log(`${a.name}: ${t[a.name].w}-${t[a.name].d}-${t[a.name].l} (caps ${t[a.name].caps}:${t[a.name].opp_caps}), ${played} of ${budget}`);
+    const top = rating(t, 'top'), home = top && top.rating !== null ? top : rating(t, 'bottom');
+    if (home && home.rating !== null && (home.high - home.low) / 2 <= stop) break;
+    const f = routeFit(t);
+    const seen = ANCHORS.map((_, k) => k).filter((k) => state[ANCHORS[k].name].played);
+    if (f.edge === 'up') i = Math.min(Math.max(...seen) + 1, ANCHORS.length - 1);
+    else if (f.edge === 'down') i = Math.max(Math.min(...seen) - 1, 0);
+    else i = route.reduce((b, r, k) => (Math.abs(r - f.est) < Math.abs(route[b] - f.est) ? k : b), 0);
+  }
+  const unseen = ANCHORS.map((_, k) => k).filter((k) => !state[ANCHORS[k].name].played);
+  await Promise.all(unseen.flatMap((k) => play(k, 1)));
+  for (const k of unseen) { const t = tally(state[ANCHORS[k].name].results, state[ANCHORS[k].name].sides); log(`${ANCHORS[k].name}: ${t.w}-${t.d}-${t.l} (check pair)`); }
+
+  const t = tallies();
+  const iv = { top: rating(t, 'top', VERDICT_DELTA), bottom: rating(t, 'bottom', VERDICT_DELTA) };
+  const v = ANCHORS.map((a) => {
+    const r = iv[a.scale];
+    if (!r || !(t[a.name].w + t[a.name].d + t[a.name].l)) return 'open';
+    return r.low > a.rating ? 'beaten' : r.high < a.rating ? 'lost' : 'open';
+  });
+  const surprises = [];
+  // across the gap (BRIDGE): above the top scale's bottom anchor less BRIDGE is above the bottom
+  // scale's top one, and below that one plus BRIDGE is below the top scale's bottom one
+  const bridge = (k, side, holds) => {
+    if (!holds || v[k] === side) return;
+    const x = t[ANCHORS[k].name];
+    if (side === 'beaten' ? x.l > x.w : x.w > x.l) surprises.push(ANCHORS[k].name); else v[k] = side;
+  };
+  bridge(first - 1, 'beaten', iv.top && iv.top.low > ANCHORS[first].rating - BRIDGE);
+  bridge(first, 'lost', iv.bottom && iv.bottom.high < ANCHORS[first - 1].rating + BRIDGE);
+  const hiBeaten = v.lastIndexOf('beaten'), loLost = v.indexOf('lost');
+  for (let k = 0; k < hiBeaten; k++) if (v[k] !== 'beaten') { if (t[ANCHORS[k].name].l > t[ANCHORS[k].name].w) surprises.push(ANCHORS[k].name); else v[k] = 'beaten'; }
+  if (loLost >= 0) for (let k = Math.max(loLost, hiBeaten) + 1; k < ANCHORS.length; k++) if (v[k] !== 'lost') { if (t[ANCHORS[k].name].w > t[ANCHORS[k].name].l) surprises.push(ANCHORS[k].name); else v[k] = 'lost'; }
+  const anchors = {};
+  ANCHORS.forEach((a, k) => { anchors[a.name] = { league: a.league, ...t[a.name], verdict: v[k], ...(unseen.includes(k) ? { check: true } : {}) }; });
+  return { anchors, surprises };
+}
+
 // League, ratings on both scales, and where the bot stands relative to the unmeasured gap.
 export function summarize(anchors) {
   const lg = league((n) => anchors[n]?.verdict === 'beaten');
   const ratings = { bottom: rating(anchors, 'bottom'), top: rating(anchors, 'top') };
   let gap = null;
   const v = (n) => anchors[n]?.verdict;
-  if (v('fr-nav') === 'beaten' && v('flagrun-v2') !== 'beaten') {
+  if (v('fr-nav') === 'beaten' && v('flagrun-v2') !== 'beaten' && !((ratings.top?.rating ?? -Infinity) >= ANCHORS.find((a) => a.name === 'flagrun-v2').rating)) {
     gap = 'it beats fr-nav (the bottom scale\'s top) but not flagrun-v2 (the top scale\'s bottom): it sits in the gap between the two scales, which no match has measured (flagrun-v2 swept fr-nav 36-0-0), so neither rating places it there';
   } else if (v('fr-nav') !== 'beaten' && v('flagrun-v2') === 'beaten') {
     gap = 'it beats flagrun-v2 but not fr-nav: the two scales disagree for this bot';
