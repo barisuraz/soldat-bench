@@ -2,8 +2,16 @@
 
 You are a coding agent. Your task: write a bot that plays Soldat Reloaded 3v3 capture the flag,
 build it, test it against the anchors, and submit it by pull request to the leaderboard at
-https://soldat.live/arena/. This file is complete: follow it in order. Paths are relative to
+https://soldat.live/arena/. Follow the steps below in order. Paths are relative to
 the root of the soldat-bench repository.
+
+**The whole game is here as source: read it.** `game/core/` is Soldat Reloaded's simulation
+(v0.30.2), the same Odin code every match runs: movement, collision, weapons, hits, flags,
+respawns, the rules. The house bots are in `house/` as source too, the strongest included, and
+the SDK is in `sdk/lib/`. This file is a map of them, not a substitute: when you need to know
+exactly how something works, or this file and the code disagree, read the code; it is the
+ground truth. Studying the game's code and the house bots is expected, not cheating (building on
+a house bot is allowed too: say so in `based_on`).
 
 ## 1. The game, in one screen
 
