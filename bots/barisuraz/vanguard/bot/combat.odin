@@ -13,6 +13,7 @@ import lib "sdk:lib"
 ENEMY_HIST_LEN :: 8
 PRED_HYPOTHESES :: 6
 PRED_MAX_TICKS :: 60
+HYP_EMA_INIT :: [PRED_HYPOTHESES]f32{3.5, 1.2, 1.0, 1.0, 0.8, 0.9}
 
 Enemy_Sample :: struct {
 	valid:     bool,
@@ -46,6 +47,12 @@ Combat_State :: struct {
 	incoming_damage: [game.MAX_PLAYERS]f32, // damage from bullets already in flight toward slot
 	claimed_damage:  [game.MAX_PLAYERS]f32, // damage fired/claimed earlier this tick by teammates
 
+	hyp_ema:         [game.MAX_PLAYERS][PRED_HYPOTHESES]f32,
+	prev_pred:       [game.MAX_PLAYERS][PRED_HYPOTHESES]Vec2,
+	prev_pred_tick:  [game.MAX_PLAYERS]u32,
+	prev_pred_life:  [game.MAX_PLAYERS]u8,
+	prev_pred_valid: [game.MAX_PLAYERS]bool,
+
 	sim:       lib.Sim,
 	rng:       Bot_Rng,
 	trackers:  [game.MAX_PLAYERS]Enemy_Tracker,
@@ -74,6 +81,7 @@ combat_init :: proc(b: ^Bots, seed: u64) {
 	rng_seed(&b.combat.rng, seed ~ 0xC0B47A1D5EED1234)
 	for i in 0 ..< game.MAX_PLAYERS {
 		b.combat.nade[i].target_slot = -1
+		b.combat.hyp_ema[i] = HYP_EMA_INIT
 	}
 }
 
@@ -85,6 +93,7 @@ combat_new_round :: proc(b: ^Bots, g: ^game.Game) {
 	b.combat.sim = saved_sim
 	for i in 0 ..< game.MAX_PLAYERS {
 		b.combat.nade[i].target_slot = -1
+		b.combat.hyp_ema[i] = HYP_EMA_INIT
 	}
 	_ = g
 }
@@ -126,12 +135,33 @@ combat_begin_tick :: proc(b: ^Bots, g: ^game.Game, hard_stop_fuel: i64) {
 		if s.vitals.dead {
 			tr.count = 0
 			tr.head = 0
+			b.combat.prev_pred_valid[i] = false
 			continue
 		}
 		if tr.last_life != s.vitals.life {
 			tr.count = 0
 			tr.head = 0
 			tr.last_life = s.vitals.life
+			b.combat.prev_pred_valid[i] = false
+		}
+
+		// Online opponent movement adaptation: score 6-tick-ahead hypothesis forecast against actual pos
+		if b.combat.prev_pred_valid[i] && g.world.tick >= b.combat.prev_pred_tick[i] {
+			if g.world.tick == b.combat.prev_pred_tick[i] && s.vitals.life == b.combat.prev_pred_life[i] {
+				errs: [PRED_HYPOTHESES]f32
+				min_err: f32 = 1e9
+				for h in 0 ..< PRED_HYPOTHESES {
+					e_dist := utils.length(b.combat.prev_pred[i][h] - s.body.pos)
+					errs[h] = e_dist
+					if e_dist < min_err do min_err = e_dist
+				}
+				ema := &b.combat.hyp_ema[i]
+				for h in 0 ..< PRED_HYPOTHESES {
+					target_w := f32(0.5) + f32(4.5) / (1.0 + (errs[h] - min_err) * 0.15)
+					ema[h] = clamp(ema[h] * 0.98 + target_w * 0.02, 0.35, 5.0)
+				}
+			}
+			b.combat.prev_pred_valid[i] = false
 		}
 
 		tr.samples[tr.head] = Enemy_Sample {
@@ -451,14 +481,14 @@ sim_active_bullet :: proc(b: ^Bots, g: ^game.Game, blt: ^game.Bullet, owner_team
 	if spd < 2.0 do return
 
 	if !is_ours {
-		// Record fast enemy bullet hazard if it points toward any alive friendly within 12 ticks
+		// Record fast enemy bullet hazard if it points toward any alive friendly within 24 ticks
 		if b.threat.hazard_count < MAX_HAZARDS {
-			end_p := blt.pos + blt.velocity * 10.0
+			end_p := blt.pos + blt.velocity * 24.0
 			threatens := false
 			for k in i32(0) ..< b.my_count {
 				fs := &w.soldiers[b.my_slots[k]]
 				if !fs.active || fs.vitals.dead do continue
-				if seg_circle_hit(blt.pos, end_p, fs.body.pos + {0, -9.0}, 28.0) {
+				if seg_circle_hit(blt.pos, end_p, fs.body.pos + {0, -9.0}, 32.0) {
 					threatens = true
 					break
 				}
@@ -470,7 +500,7 @@ sim_active_bullet :: proc(b: ^Bots, g: ^game.Game, blt: ^game.Bullet, owner_team
 					pos          = blt.pos,
 					vel          = blt.velocity,
 					explode_pos  = end_p,
-					ticks_left   = 8,
+					ticks_left   = 24,
 					blast_radius = 18.0,
 					peak_damage  = spd * blt.damage,
 				}
@@ -769,7 +799,8 @@ combat_decide_action :: proc(
 		!is_rolling(&me.pose.body) &&
 		wpn != .LAW && wpn != .Punch && wpn != .Knife
 
-	// Check if any enemy is within 650 px LOS (used for manual reload discipline)
+	// Check if any enemy is within 650 px LOS (manual reload discipline) or 560 px active duel LOS (semi-auto cooldown guard)
+	any_enemy_los_560 := false
 	my_chest := move.next_pos + {0, -9.0}
 	for i in 0 ..< game.MAX_PLAYERS {
 		if !b.threat.enemies[i].active do continue
@@ -778,7 +809,10 @@ combat_decide_action :: proc(
 		if d < 650.0 {
 			if _, blocked := res.ray_cast(&g.polymap, my_chest, lib.chest(e), d + 2.0, res.Ray_Filter{bullet = true, team = me.team}); !blocked {
 				any_enemy_in_650 = true
-				break
+				if d < 560.0 && e.vitals.cease_fire <= 5 {
+					any_enemy_los_560 = true
+					break
+				}
 			}
 		}
 	}
@@ -814,7 +848,9 @@ combat_decide_action :: proc(
 	}
 
 	// 9. Check frag grenade solver ONLY when no direct gun shot is taken (indirect / out-of-LOS)
-	if me.arsenal.grenades > 0 && me.vitals.cease_fire < 0 && melee_dist > 135.0 {
+	// Never let semi-auto cooldown fall through to a 36-tick .Throw windup during active LOS duels!
+	in_semi_los_duel := semi_cooldown && can_shoot_now && any_enemy_los_560
+	if !in_semi_los_duel && me.arsenal.grenades > 0 && me.vitals.cease_fire < 0 && melee_dist > 135.0 {
 		if ov, g_btn, g_aim := grenade_decide(b, g, slot, order, move, buttons, default_aim); ov {
 			return game.Command{buttons = g_btn, aim = g_aim}
 		}
@@ -1151,14 +1187,15 @@ build_enemy_hypotheses :: proc(b: ^Bots, g: ^game.Game, ei: int, max_ticks: i32,
 	in_roll_back := e.pose.legs.id == .Roll_Back || e.pose.legs.id == .Jump_Side
 	on_ground := e.body.on_ground || e.body.on_ground_permanent
 
-	// Weights per #27 spec
+	// Online-adapted weights (per-opponent EMA modulated by live stance/animation)
+	ema := b.combat.hyp_ema[ei]
 	weights := [PRED_HYPOTHESES]f32 {
-		3.5,                              // H0: Exact lib.Sim Current_Controls
-		1.2,                              // H1: Release_Stop (instant ground brake)
-		1.0,                              // H2: Reverse_Dir
-		1.2 if on_ground else 0.4,        // H3: Side_Jump
-		2.5 if in_roll_back else 0.3,     // H4: Roll_Back_Continue
-		1.3,                              // H5: Jet_Burst_Or_Crouch
+		ema[0],                                   // H0: Exact lib.Sim Current_Controls
+		ema[1],                                   // H1: Release_Stop (instant ground brake)
+		ema[2],                                   // H2: Reverse_Dir
+		ema[3] * (1.2 if on_ground else 0.4),     // H3: Side_Jump
+		ema[4] * (2.5 if in_roll_back else 0.35), // H4: Roll_Back_Continue
+		ema[5],                                   // H5: Jet_Burst_Or_Crouch
 	}
 
 	// H0: Exact Soldat physics via lib.Sim!
@@ -1290,6 +1327,16 @@ build_enemy_hypotheses :: proc(b: ^Bots, g: ^game.Game, ei: int, max_ticks: i32,
 			vel.x = clamp(vel.x, -game.MAX_VELOCITY, game.MAX_VELOCITY)
 			vel.y = clamp(vel.y, -game.MAX_VELOCITY, game.MAX_VELOCITY)
 		}
+	}
+
+	// Record 6-tick-ahead forecast for online hypothesis EMA adaptation
+	if !b.combat.prev_pred_valid[ei] && max_ticks >= 6 {
+		for h in 0 ..< PRED_HYPOTHESES {
+			b.combat.prev_pred[ei][h] = out[h].pos[5]
+		}
+		b.combat.prev_pred_tick[ei] = g.world.tick + 6
+		b.combat.prev_pred_life[ei] = e.vitals.life
+		b.combat.prev_pred_valid[ei] = true
 	}
 }
 
