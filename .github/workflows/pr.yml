@@ -1,6 +1,8 @@
 # Every pull request: the submission check, a native build, the module build (metered), and a
 # quick test against the house bots. The scripts that judge a pull request come from the base
-# branch (trusted/); from the pull request only its bot folders are taken. No secrets, a
+# branch (trusted/), at the merge commit's first parent: the base this run's workflow file came
+# from (the event's base.sha can lag behind it); from the pull request only its bot folders are
+# taken. No secrets, a
 # read-only token, and GitHub asks the maintainer before running a first-time contributor's.
 name: bot check
 on:
@@ -16,17 +18,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: the base branch's tools
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: trusted
-          persist-credentials: false
       - name: the pull request
         uses: actions/checkout@v5
         with:
           path: pr
           fetch-depth: 0
+          persist-credentials: false
+      - name: its base
+        id: base
+        run: echo "sha=$(git -C pr rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - name: the base branch's tools
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: trusted
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
@@ -36,7 +41,7 @@ jobs:
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           ASSOC: ${{ github.event.pull_request.author_association }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ steps.base.outputs.sha }}
         run: |
           git -C pr diff --name-status "$BASE" HEAD > changed.txt
           cat changed.txt
