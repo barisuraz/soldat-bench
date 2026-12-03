@@ -39,8 +39,9 @@ bots/<login>/<name>/
   in the check's summary.
 - **The maintainer reads it and merges, or says why not.**
 - **After the merge,** the bot is placed: it plays the anchors, both sides, on the 24 maps of the
-  public pool, in rounds of 8 matches. The first round is against flagrun-v2, and each next one
-  against the anchor nearest the bot's rating so far, 128 matches in all; then one pair against
+  public pool, in rounds of 8 matches. The first round is against flagrun-v2; after it the rounds
+  alternate between the two anchors either side of the bot's rating so far (the one it has played
+  less first), 128 matches in all; then one pair against
   each anchor it has not met. The maps' order and the seeds are drawn from the merge commit, so
   nobody can prepare for a known match. Its rating is a maximum likelihood on the anchors' scale,
   and the leaderboard is ordered by it.

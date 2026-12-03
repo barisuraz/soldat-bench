@@ -8,7 +8,7 @@
 //                          [--round 4] [--stop 50] [--minutes 10]
 //
 // The rule: rounds of `round` pairs (a pair: one map and seed, the bot as alpha and as bravo),
-// the first against flagrun-v2, each next one against the anchor nearest the bot's estimate
+// the first against flagrun-v2, each next one against an anchor next to the bot's estimate
 // (the one above after a run of wins, below after a run of losses), until `budget` matches are
 // played or the 95 % interval on the bot's scale is within ±`stop`; then one pair against each
 // anchor not played (a check: one that goes far against the estimate is listed in `surprises`).
@@ -54,7 +54,7 @@ const result = {
   kind: 'placement', version: 1, file: basename(bot), hash, date: new Date().toISOString(),
   rule: {
     kind: 'adaptive', drawn_from: opt('--draw', '') || 'the module hash', maps: MAPS, round_pairs: round, budget, stop_within: stop, minutes, sides: 'both, per pair',
-    choice: `first flagrun-v2, then the anchor nearest the estimate (the scales routed as one, ${ROUTE_GAP} apart); then one pair against each anchor not played`,
+    choice: `first flagrun-v2, then the two anchors either side of the estimate in turn, the one with fewer matches first (the scales routed as one, ${ROUTE_GAP} apart); then one pair against each anchor not played`,
     surprises: `a check pair lost to an anchor over ${SURPRISE} below the estimate, or won against one over ${SURPRISE} above it`,
   },
   anchors,

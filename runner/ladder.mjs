@@ -199,13 +199,17 @@ export async function climb({ bot, game, pairs, maxPairs, alpha, pool, minutes =
 }
 
 // The adaptive placement (the community placement's rule since 2 December 2026): one round of
-// `pairs` pairs at a time against the anchor nearest the bot's current estimate, until `budget`
+// `pairs` pairs at a time against an anchor next to the bot's current estimate, until `budget`
 // matches are played or the 95 % interval on the bot's own scale is within ±`stop`; then one
 // pair against each anchor not played, a check that the ladder holds for this bot. A match
 // against an anchor far above or below the bot tells little, so the rounds go where they tell
 // the most: the rating is as precise as the climb's with about a quarter fewer matches, and every
 // placement has the same size (the climb's reached 360 matches for a bot near several anchors).
 // The result is the bot's rating on each scale (rating()), nothing else: no league, no verdicts.
+// An estimate between two anchors plays both in turn (the one with fewer matches so far, the
+// nearer on a tie): bots are not always consistent between anchors (vanguard v14 beat
+// flagrun-v2-max 60% and flagrun-v2-mid only 64%), and a placement that played only the nearer
+// one rated vanguard v15 from 120 matches against mid and two against max.
 // The next anchor is chosen with the two scales on one line, ROUTE_GAP assumed between the
 // bottom scale's top and the top scale's bottom: that only routes the matches and never enters a
 // rating. A check pair that goes against that line by more than SURPRISE (lost to an anchor that
@@ -258,7 +262,7 @@ export async function adapt({ bot, game, pairs = 4, budget = 128, stop = 50, poo
     const seen = ANCHORS.map((_, k) => k).filter((k) => state[ANCHORS[k].name].played);
     if (f.edge === 'up') i = Math.min(Math.max(...seen) + 1, ANCHORS.length - 1);
     else if (f.edge === 'down') i = Math.max(Math.min(...seen) - 1, 0);
-    else i = route.reduce((b, r, k) => (Math.abs(r - f.est) < Math.abs(route[b] - f.est) ? k : b), 0);
+    else i = bracket(route, f.est, (k) => state[ANCHORS[k].name].played);
   }
   const unseen = ANCHORS.map((_, k) => k).filter((k) => !state[ANCHORS[k].name].played);
   await Promise.all(unseen.flatMap((k) => play(k, 1)));
@@ -271,6 +275,18 @@ export async function adapt({ bot, game, pairs = 4, budget = 128, stop = 50, poo
   const anchors = {};
   ANCHORS.forEach((a, k) => { anchors[a.name] = { ...t[a.name], ...(unseen.includes(k) ? { check: true } : {}) }; });
   return { anchors, surprises };
+}
+
+// The anchor to play next for an estimate `est` on the routing line: of the two either side of
+// it, the one with fewer matches played (`played(k)`), the nearer on a tie; past either end, the
+// end one.
+export function bracket(route, est, played) {
+  const below = route.reduce((b, r, k) => (r <= est ? k : b), -1);
+  if (below < 0) return 0;
+  if (below === route.length - 1) return below;
+  const a = below, b = below + 1, pa = played(a), pb = played(b);
+  if (pa !== pb) return pa < pb ? a : b;
+  return est - route[a] <= route[b] - est ? a : b;
 }
 
 // The bot's ratings on both scales, and a note when it stands in the gap between them: above
