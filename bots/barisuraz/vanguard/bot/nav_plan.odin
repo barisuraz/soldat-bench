@@ -72,36 +72,6 @@ point_seg_dist_sq :: proc(p, a, b: Vec2) -> f32 {
 }
 
 @(private = "file")
-Incoming_Bullet :: struct {
-	pos: Vec2,
-	vel: Vec2,
-}
-
-@(private = "file")
-eval_incoming_bullets :: #force_inline proc(
-	pos: Vec2,
-	stance: game.Stance,
-	t: i32,
-	bullets: ^[4]Incoming_Bullet,
-	count: i32,
-) -> f32 {
-	chest_y: f32 = -6.0 if stance == .Crouch else (-3.5 if stance == .Prone else -10.0)
-	chest := Vec2{pos.x, pos.y + chest_y}
-	tf0 := f32(t)
-	tf1 := f32(t + 1)
-	pen: f32 = 0.0
-	for i in i32(0) ..< count {
-		blt := bullets[i]
-		p0 := blt.pos + blt.vel * tf0
-		p1 := blt.pos + blt.vel * tf1
-		if point_seg_dist_sq(chest, p0, p1) < 11.0 * 11.0 {
-			pen += 28.0
-		}
-	}
-	return pen
-}
-
-@(private = "file")
 nearest_hazard_pos :: proc(b: ^Bots, pos: Vec2) -> (hpos: Vec2, has_hazard: bool, has_blast: bool) {
 	best_d := f32(190.0)
 	chest := pos + {0, -9.0}
@@ -833,7 +803,14 @@ eval_tick_hazards :: proc(
 				}
 			}
 		case .Fast_Bullet:
-			// Handled by stance-aware eval_incoming_bullets in rollout loops (zero cost on calm ticks)
+			if t <= 8 {
+				seg_end := h.pos + h.vel * tf
+				d2 := point_seg_dist_sq(chest, h.pos, seg_end)
+				if d2 < 256.0 {
+					d := utils.length(chest - seg_end)
+					cost += 4.0 * h.peak_damage / (min(d, 16.0) + 4.0)
+				}
+			}
 		}
 	}
 
@@ -1113,39 +1090,6 @@ nav_plan_move :: proc(
 	}
 
 	hazard_pos, has_hazard, has_blast := nearest_hazard_pos(b, me.body.pos)
-	inc_bullets: [4]Incoming_Bullet
-	inc_dists: [4]f32
-	inc_bullet_count := i32(0)
-	if b.threat.hazard_count > 0 {
-		my_chest := me.body.pos + {0, -9.0}
-		for i in i32(0) ..< b.threat.hazard_count {
-			h := &b.threat.hazards[i]
-			if h.kind != .Fast_Bullet do continue
-			end_p := h.pos + h.vel * 24.0
-			d2 := point_seg_dist_sq(my_chest, h.pos, end_p)
-			if d2 < 32.0 * 32.0 {
-				if inc_bullet_count < 4 {
-					inc_bullets[inc_bullet_count] = {pos = h.pos, vel = h.vel}
-					inc_dists[inc_bullet_count] = d2
-					inc_bullet_count += 1
-				} else {
-					worst_i := i32(0)
-					for j in i32(1) ..< 4 {
-						if inc_dists[j] > inc_dists[worst_i] do worst_i = j
-					}
-					if d2 < inc_dists[worst_i] {
-						inc_bullets[worst_i] = {pos = h.pos, vel = h.vel}
-						inc_dists[worst_i] = d2
-					}
-				}
-			}
-		}
-	}
-	has_incoming_bullet := inc_bullet_count > 0
-	if has_incoming_bullet && !has_hazard {
-		has_hazard = true
-		hazard_pos = inc_bullets[0].pos
-	}
 	goal_touch_rad := max(order.goal_radius, 8.0)
 	dist_now := utils.length(me.body.pos - order.goal_pos)
 	descent := field_descent_dir(b, order.field_idx, me.body.pos, order.goal_pos, order.carrying_flag)
@@ -1298,9 +1242,6 @@ nav_plan_move :: proc(
 				break
 			}
 			h_cost += eval_tick_hazards(b, post_body.pos, post_stance, t + 1, hint)
-			if has_incoming_bullet && t < 24 {
-				h_cost += eval_incoming_bullets(post_body.pos, post_stance, t, &inc_bullets, inc_bullet_count)
-			}
 			if !touched && check_goal_arrived(g, post_body, post_legs, post_body_anim, post_stance, post_cf, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
@@ -1383,18 +1324,13 @@ nav_plan_move :: proc(
 				.Crouch_Hold,
 			}
 		}
-		if order.hold_ground || order.prefer_crouch || need_crouch_law || has_incoming_bullet {
+		if order.hold_ground || order.prefer_crouch || need_crouch_law {
 			step_b_count = 13
 		}
 	} else {
 		step_b_count = 2
 		step_b[0] = pilot_cont
 		step_b[1] = .Micro_Snap if dist_now < 90.0 else .Pilot_Skim
-		if has_incoming_bullet {
-			step_b[2] = .Crouch_Hold
-			step_b[3] = .Dodge_Away
-			step_b_count = 4
-		}
 	}
 
 	for mi in i32(0) ..< step_b_count {
@@ -1527,9 +1463,6 @@ nav_plan_move :: proc(
 				break
 			}
 			h_cost += eval_tick_hazards(b, post_body.pos, post_stance, t + 1, hint)
-			if has_incoming_bullet && t < 24 {
-				h_cost += eval_incoming_bullets(post_body.pos, post_stance, t, &inc_bullets, inc_bullet_count)
-			}
 			if !touched && check_goal_arrived(g, post_body, post_legs, post_body_anim, post_stance, post_cf, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
@@ -1666,11 +1599,7 @@ nav_plan_move :: proc(
 		if tape_mode == 0 {
 			ck_right := ck_dir.x >= 0
 			ck_extra: Nav_Macro
-			if has_blast {
-				ck_extra = .Dodge_Away
-			} else if has_incoming_bullet {
-				ck_extra = .Crouch_Hold if (mut_iters & 1) == 0 else .Dodge_Away
-			} else if has_hazard {
+			if has_hazard {
 				ck_extra = .Dodge_Away
 			} else if utils.length(ck_pos - order.goal_pos) < 95.0 {
 				ck_extra = .Micro_Snap
@@ -1908,9 +1837,6 @@ nav_plan_move :: proc(
 				break
 			}
 			h_cost += eval_tick_hazards(b, post_body.pos, post_stance, t + 1, hint)
-			if has_incoming_bullet && t < 24 {
-				h_cost += eval_incoming_bullets(post_body.pos, post_stance, t, &inc_bullets, inc_bullet_count)
-			}
 			if !touched && check_goal_arrived(g, post_body, post_legs, post_body_anim, post_stance, post_cf, order, ours, score_cap_check, need_flag_touch, goal_touch_rad, t + 1) {
 				touched = true
 				t_touch = t + 1
