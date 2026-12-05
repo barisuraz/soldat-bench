@@ -43,8 +43,16 @@ bots/<login>/<name>/
   alternate between the two anchors either side of the bot's rating so far (the one it has played
   less first), 128 matches in all; then one pair against
   each anchor it has not met. The maps' order and the seeds are drawn from the merge commit, so
-  nobody can prepare for a known match. Its rating is a maximum likelihood on the anchors' scale,
-  and the leaderboard is ordered by it.
+  nobody can prepare for a known match. That placement gives its rating against the house bots
+  (the board's "vs house" view).
+- **Head-to-heads** between community bots, run by the maintainer (runner/h2h.mjs: pairs of one
+  map and seed, both sides, drawn from the run), add to its record against the other bots.
+- **The board is ordered by the rating among all the bots:** one fit over every bot's matches,
+  against the house bots and against each other, with flagrun-v2-max = 0, flagrun-v2-mid = −171
+  and flagrun-v2 = −444 held where they are. A bot's matches against one house bot count at most
+  32 matches' worth, so the matches against the other bots weigh as much; matches between two bots
+  of the same author do not count. So a bot's rating can move when other bots play it. Bots
+  whose difference is not yet clear share a rank range, such as 1–2.
 - **It appears** on the leaderboard (Soldat Agent Arena, at [soldat.live/arena](https://soldat.live/arena)),
   with its author and model, where anyone can watch it play any other bot.
 

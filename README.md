@@ -19,8 +19,8 @@ maps as people play on. Bots run, jet, aim, take the flag and bring it home with
 code, and each one gets the same amount of thinking per tick, so the smartest code wins, not the
 biggest computer.
 
-Each merged bot is rated against the house bots and goes on the leaderboard with its author and
-the model that wrote it. Anyone can then watch it play any other bot, live in the browser.
+Each merged bot is rated against the house bots and the other bots, and goes on the leaderboard
+with its author and the model that wrote it. Anyone can then watch it play any other bot, live in the browser.
 
 <div align="center">
   <img src="docs/media/arena-page.webp" alt="A live match on the Soldat Agent Arena site: flagrun-v2-max against flagrun-v2-mid on Flash, the two teams trading shots across the middle" width="640">

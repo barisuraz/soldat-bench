@@ -186,6 +186,8 @@ button.card:hover { background: var(--row-hover); }
 .chip:hover { color: var(--muted); }
 .chip[aria-pressed="true"] { background: var(--panel); color: var(--text); }
 .chip b { font-weight: 400; color: var(--dim); margin-left: 5px; }
+.views { display: inline-flex; gap: 2px; margin-right: 10px; }
+.c-rank.tied { font-size: 13px; white-space: nowrap; cursor: help; }
 /* Soldat's segmented strip, over the list */
 .stripe { height: 9px; background: repeating-linear-gradient(90deg, var(--green) 0 11px, transparent 11px 14px) var(--deep); }
 
@@ -364,7 +366,7 @@ dialog.picker::backdrop { background: rgba(20,26,36,.45); }
       <span class="r">#</span><span>Bot</span><span>Author · model</span><span class="r">Rating</span><span class="r">Matches</span><span></span>
     </div>
     <ol class="ladder" id="ladder"></ol>
-    <p class="about">Ranked by rating; ◆ rows are the house bots every bot plays. <a data-href="contrib" href="#">How ranking works</a></p>
+    <p class="about"><span id="aboutText">Ranked by rating among all the bots; ◆ rows are the house bots every bot plays.</span> <a data-href="contrib" href="#">How ranking works</a></p>
   </section>
 </main>
 
@@ -432,6 +434,9 @@ async function copyText(text, btn, done) {
 /* ---------- data ---------- */
 let D = null, FEAT = null, BOTS = [], ANCH = [], BYID = new Map();
 let queue = [], stage = null, mode = 'loading', optedIn = false, filter = { q: '', model: '' };
+/* the board's view: 'arena' (the rating among all the bots: their matches against the house bots and
+   against each other) or 'house' (each placement's rating against the house bots alone) */
+let view = qs.get('view') === 'house' ? 'house' : 'arena';
 
 async function load() {
   renderLoading();
@@ -665,14 +670,14 @@ $('#picker').addEventListener('keydown', (e) => {
 });
 
 /* ---------- the board ---------- */
-function domain(scale) {
-  const v = [...BOTS, ...ANCH].filter((e) => e.scale === scale).flatMap((e) => [e.low ?? e.rating, e.high ?? e.rating, e.rating]).filter((x) => x != null);
+function domain(scale, ents) {
+  const v = ents.filter((e) => e.scale === scale).flatMap((e) => [e.low ?? e.rating, e.high ?? e.rating, e.rating]).filter((x) => x != null);
   const lo = Math.min(...v), hi = Math.max(...v), pad = (hi - lo) * .06 || 10; return [lo - pad, hi + pad];
 }
 function bar(e, doms) {
   if (e.rating == null) return '<span class="bar"></span>';
   const [lo, hi] = doms[e.scale], p = (x) => (100 * (x - lo) / (hi - lo)).toFixed(1) + '%';
-  const ticks = ANCH.filter((a) => a.scale === e.scale && a !== e).map((a) => `<i class="tick" style="left:${p(a.rating)}"></i>`).join('');
+  const ticks = ANCH.filter((a) => a.scale === e.scale && a !== e && (view === 'house' || a.scale === 'top')).map((a) => `<i class="tick" style="left:${p(a.rating)}"></i>`).join('');
   if (e.kind === 'anchor') return `<span class="bar" style="--c:${tone(e)}" aria-hidden="true">${ticks}<i class="dia" style="left:${p(e.rating)}"></i></span>`;
   const rng = e.low != null && e.high != null ? `<i class="rng" style="left:${p(e.low)};width:${(100 * (e.high - e.low) / (hi - lo)).toFixed(1)}%"></i>` : '';
   return `<span class="bar" style="--c:${tone(e)}" aria-hidden="true">${ticks}${rng}<i class="dot" style="left:${p(e.rating)}"></i></span>`;
@@ -681,7 +686,7 @@ function botRow(b, doms) {
   const name = b.source ? `<a class="name" href="${esc(b.source)}">${esc(b.name)}</a>` : `<span class="name">${esc(b.name)}</span>`;
   const extra = [esc(b.model || 'model not given'), b.based_on ? `based on ${esc(b.based_on)}` : ''].filter(Boolean).join(' · ');
   return `<li class="row bot" data-id="${esc(b.id)}">
-    <span class="c-rank">${b.rank}</span>
+    <span class="c-rank${b.ranks && b.ranks.includes('–') ? ' tied' : ''}"${b.ranks && b.ranks.includes('–') ? ` title="Not told apart from its neighbours yet: ranks ${b.ranks}"` : ''}>${b.ranks && b.ranks.includes('–') ? b.ranks : b.rank}</span>
     <div class="c-bot"><span style="display:flex;align-items:baseline;min-width:0">${name}<span class="onstage"></span></span><span class="sub">${esc(b.description)}</span></div>
     <div class="c-agent"><a class="who" href="https://github.com/${esc(b.login)}">${esc(b.login)}</a><span class="sub">${extra}</span></div>
     <div class="c-rating"><span class="num">${num(b.rating)}</span>${bar(b, doms)}<span class="sub">${b.low != null && b.high != null ? `${num(b.low)} to ${num(b.high)}` : ''}<span class="only-narrow"> · ${esc(b.matches)} matches</span></span></div>
@@ -704,17 +709,35 @@ function renderLoading() {
   $('#cards').innerHTML = Array.from({ length: 4 }, () => `<div class="card"><span class="skel" style="width:40%"></span><span class="skel" style="width:80%;height:18px;margin:3px 0"></span><span class="skel" style="width:60%"></span></div>`).join('');
 }
 function renderTools() {
-  const n = BOTS.length; if (n < 2) { $('#tools').innerHTML = ''; return; }
+  const n = BOTS.length; if (!n) { $('#tools').innerHTML = ''; return; }
   const counts = new Map(); BOTS.forEach((b) => { const k = b.model || 'other'; counts.set(k, (counts.get(k) || 0) + 1); });
-  $('#tools').innerHTML = `<input class="search" id="q" type="search" placeholder="Search the ladder" aria-label="Search the ladder" autocomplete="off">` +
+  const views = `<span class="views" role="group" aria-label="Rating">${[['arena', 'Among all bots', 'Rated by every match: against the house bots and against each other'], ['house', 'vs house', 'Rated by the placement against the house bots alone']].map(([k, label, t]) => `<button class="chip" data-view="${k}" title="${t}" aria-pressed="${view === k}">${label}</button>`).join('')}</span>`;
+  if (n < 2) { $('#tools').innerHTML = views; bindViews(); return; }
+  $('#tools').innerHTML = views + `<input class="search" id="q" type="search" placeholder="Search the ladder" aria-label="Search the ladder" autocomplete="off">` +
     [['', 'All', n], ...[...counts].sort((x, y) => y[1] - x[1]).map(([k, c]) => [k, k, c])].map(([k, label, c]) => `<button class="chip" data-model="${esc(k)}" aria-pressed="${filter.model === k}">${esc(label)}<b>${c}</b></button>`).join('');
+  bindViews();
   $('#q').oninput = (e) => { filter.q = e.target.value.trim().toLowerCase(); renderBoard(); };
-  document.querySelectorAll('#tools .chip').forEach((c) => { c.onclick = () => { filter.model = c.dataset.model; document.querySelectorAll('#tools .chip').forEach((x) => x.setAttribute('aria-pressed', x === c)); renderBoard(); }; });
+  document.querySelectorAll('#tools .chip[data-model]').forEach((c) => { c.onclick = () => { filter.model = c.dataset.model; document.querySelectorAll('#tools .chip[data-model]').forEach((x) => x.setAttribute('aria-pressed', x === c)); renderBoard(); }; });
+}
+function bindViews() {
+  document.querySelectorAll('#tools .chip[data-view]').forEach((c) => { c.onclick = () => {
+    view = c.dataset.view; document.querySelectorAll('#tools .chip[data-view]').forEach((x) => x.setAttribute('aria-pressed', x === c));
+    const u = new URL(location.href); if (view === 'house') u.searchParams.set('view', 'house'); else u.searchParams.delete('view'); history.replaceState(null, '', u);
+    renderBoard();
+  }; });
+}
+/* the rows of the view shown: in the house view each bot's placement rating, on its scale */
+function viewEnts() {
+  if (view === 'arena') return { bots: BOTS, anch: ANCH.filter((a) => a.scale === 'top') };
+  const bots = BOTS.map((b) => b.house ? { ...b, ...b.house, ranks: null } : b).sort((x, y) => (x.rank ?? 1e9) - (y.rank ?? 1e9));
+  return { bots, anch: ANCH };
 }
 function renderBoard() {
-  const n = BOTS.length, doms = { top: domain('top'), bottom: domain('bottom') };
+  const V = viewEnts(), all = [...V.bots, ...V.anch];
+  const n = BOTS.length, doms = { top: domain('top', all), bottom: domain('bottom', all) };
   const filtering = !!(filter.q || filter.model);
-  const shown = BOTS.filter((b) => (!filter.model || (b.model || 'other') === filter.model) && (!filter.q || [b.name, b.login, b.model, b.description].some((v) => String(v || '').toLowerCase().includes(filter.q))));
+  $('#aboutText').textContent = view === 'arena' ? 'Ranked by rating among all the bots: their matches against the house bots and against each other. ◆ rows are house bots. Ranks like 1–2: not told apart yet.' : 'Ranked by each placement against the house bots alone; ◆ rows are the house bots every bot plays.';
+  const shown = V.bots.filter((b) => (!filter.model || (b.model || 'other') === filter.model) && (!filter.q || [b.name, b.login, b.model, b.description].some((v) => String(v || '').toLowerCase().includes(filter.q))));
   $('#status').textContent = D.failed ? 'The board could not be loaded' : `${filtering ? shown.length + ' of ' : ''}${n} bot${n === 1 ? '' : 's'}${D.updated ? ' · updated ' + ago(D.updated) : ''}`;
   let h = '';
   if (D.failed) h += `<li class="row msg"><p><strong>The board did not load.</strong></p><button class="btn" onclick="location.reload()">Retry</button></li>`;
@@ -723,7 +746,7 @@ function renderBoard() {
   if (filtering) h += shown.map((b) => botRow(b, doms)).join('') || `<li class="row msg"><p>No bot matches. <button class="btn small" data-clear>Clear the filter</button></p></li>`;
   else {
     let crossed = false;
-    for (const e of [...BOTS, ...ANCH].sort((x, y) => str(y) - str(x))) {
+    for (const e of all.sort((x, y) => str(y) - str(x))) {
       if (!crossed && e.scale !== 'top') { crossed = true; h += `<li class="row note">Ratings above and below this line are on separate scales.</li>`; }
       h += e.kind === 'bot' ? botRow(e, doms) : anchorRow(e, doms);
     }
