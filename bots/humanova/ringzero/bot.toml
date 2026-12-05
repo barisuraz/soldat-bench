@@ -1,0 +1,5 @@
+name = "ringzero"
+description = "3v3 CTF bot: superman jet-roll movement, simulated grenade throws at any enemy in range, flag-run planner"
+model = "Opus 5.5"
+license = "MIT"
+based_on = "house/flagrun-v2"
