@@ -38,15 +38,20 @@ bots/<login>/<name>/
   matches against each anchor on two maps, with the bot's instructions a tick. The results are
   in the check's summary.
 - **The maintainer reads it and merges, or says why not.**
-- **After the merge,** the bot is placed: it plays the anchors, both sides, on the 24 maps of the
-  public pool, in rounds of 8 matches. The first round is against flagrun-v2; after it the rounds
-  alternate between the two anchors either side of the bot's rating so far (the one it has played
-  less first), 128 matches in all; then one pair against
-  each anchor it has not met. The maps' order and the seeds are drawn from the merge commit, so
-  nobody can prepare for a known match. That placement gives its rating against the house bots
-  (the board's "vs house" view).
-- **Head-to-heads** between community bots, run by the maintainer (runner/h2h.mjs: pairs of one
-  map and seed, both sides, drawn from the run), add to its record against the other bots.
+- **After the merge,** the bot is placed, in two phases, on the 24 maps of the public pool. The
+  maps' order and the seeds are drawn from the merge commit, so nobody can prepare for a known
+  match. It takes about two and a half hours.
+  - **The house bots:** both sides, in rounds of 8 matches. The first round is against
+    flagrun-v2; after it the rounds alternate between the two anchors either side of the bot's
+    rating so far (the one it has played less first), 64 matches in all; then one pair against
+    each anchor it has not met. This gives its rating against the house bots (the board's
+    "vs house" view).
+  - **The other bots:** head-to-heads (runner/h2h.mjs: pairs of one map and seed, both sides)
+    against up to 6 community bots, not its own author's: 96 matches split evenly, at most 48
+    against one. With more bots than that, it plays the board's number 1, the two just above and
+    the two just below its house rating, and one drawn at random.
+- **More head-to-heads** can be run by the maintainer at any time, and add to the bots' records
+  against each other.
 - **The board is ordered by the rating among all the bots:** one fit over every bot's matches,
   against the house bots and against each other, with flagrun-v2-max = 0, flagrun-v2-mid = −171
   and flagrun-v2 = −444 held where they are. A bot's matches against one house bot count at most

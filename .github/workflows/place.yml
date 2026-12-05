@@ -1,6 +1,7 @@
-# After a merge: each bot folder the push changed is built, placed against the house bots on the
-# 24 public pool maps (maps and seeds drawn from the merge commit, which no author can know in
-# advance), and published on the `published` branch: the bots' modules, their results,
+# After a merge: each bot folder the push changed is built, placed against the house bots and
+# then against the other community bots (runner/place.mjs: its two phases; about 170 matches, two
+# and a half hours) on the 24 public pool maps (maps and seeds drawn from the merge commit, which
+# no author can know in advance), and published on the `published` branch: the bots' modules, their results,
 # leaderboard.json, and the house bots' modules. soldat.live's backend watches this workflow's runs
 # and, after each one, updates soldat.live/arena from the run's commit and `published`
 # (tools/update-site.sh: the site is built and its featured matches played on the server).
@@ -72,7 +73,8 @@ jobs:
             node tools/check.mjs --dir "$f"
             mkdir -p "pub/modules/$login" "pub/results/$login"
             tools/ci-build.sh bot "$f" "pub/modules/$login/$name.wasm"
-            node runner/place.mjs "pub/modules/$login/$name.wasm" --draw "$GITHUB_SHA:$f" --jobs 4 --out "pub/results/$login/$name.json"
+            node runner/place.mjs "pub/modules/$login/$name.wasm" --draw "$GITHUB_SHA:$f" --jobs 4 --out "pub/results/$login/$name.json" \
+              --field pub --name "$login/$name"
             node --input-type=module -e '
               import { readFileSync, writeFileSync } from "node:fs";
               import { parseToml } from "./tools/check.mjs";
